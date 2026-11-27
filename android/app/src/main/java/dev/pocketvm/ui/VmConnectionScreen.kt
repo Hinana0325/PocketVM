@@ -1,5 +1,7 @@
 package dev.pocketvm.ui
 
+import dev.pocketvm.ui.icons.PocketVmIcons
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,9 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -124,7 +123,7 @@ fun VmConnectionScreen(
                         modifier = Modifier.padding(16.dp),
                     ) {
                         Icon(
-                            Icons.Filled.DesktopWindows,
+                            PocketVmIcons.DesktopWindows,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(32.dp),
@@ -262,7 +261,7 @@ fun DisplayProtocolBanner(vm: VmConfig, running: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Filled.Tv,
+            PocketVmIcons.Tv,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(18.dp),

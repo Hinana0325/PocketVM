@@ -1,5 +1,7 @@
 package dev.pocketvm.ui
 
+import dev.pocketvm.ui.icons.PocketVmIcons
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -28,17 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Article
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -56,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -79,6 +73,7 @@ import dev.pocketvm.ui.theme.Success
 import dev.pocketvm.runtime.SshState
 import dev.pocketvm.ui.theme.MonoTextStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 private const val LOG_HEIGHT_DP = 360
 private const val SERIAL_HEIGHT_DP = 220
@@ -100,6 +95,10 @@ private const val SERIAL_HEIGHT_DP = 220
 fun ConsoleScreen(
     state: UiState,
     vm: VmConfig,
+    /** 控制台日志/串口尾部；由 AppNavHost 传 ViewModel 的独立 StateFlow 进来。 */
+    consoleLogFlow: StateFlow<ConsoleLogState>,
+    /** 每秒性能采样；只由性能页/遥测卡按需收集，不进入根 UiState。 */
+    metricsByVmFlow: StateFlow<Map<String, dev.pocketvm.diagnostics.VmMetrics?>>,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     onStart: () -> Unit,
@@ -126,6 +125,8 @@ fun ConsoleScreen(
     onRequestBatteryWhitelist: () -> Unit = {},
 ) {
     BackHandler { onBack() }
+    // 日志/串口是高频状态，单独收集：根 UiState 不再因每秒日志刷新而重组。
+    val consoleLog by consoleLogFlow.collectAsStateWithLifecycle()
     val runtime = state.runtimes[vm.id] ?: VmRuntimeState.Idle
     val running = runtime is VmRuntimeState.Running
     val otherRunning = state.runtimes.entries
@@ -178,11 +179,11 @@ fun ConsoleScreen(
             copiedError = false
         }
     }
-    LaunchedEffect(state.log, followLog) {
-        if (followLog && state.log.isNotEmpty()) logScroll.scrollTo(logScroll.maxValue)
+    LaunchedEffect(consoleLog.log, followLog) {
+        if (followLog && consoleLog.log.isNotEmpty()) logScroll.scrollTo(logScroll.maxValue)
     }
-    LaunchedEffect(state.serial) {
-        if (state.serial.isNotEmpty()) serialScroll.scrollTo(serialScroll.maxValue)
+    LaunchedEffect(consoleLog.serial) {
+        if (consoleLog.serial.isNotEmpty()) serialScroll.scrollTo(serialScroll.maxValue)
     }
 
     Column(modifier = modifier.fillMaxSize().padding(contentPadding)) {
@@ -217,25 +218,25 @@ fun ConsoleScreen(
             Tab(
                 selected = tab == 0,
                 onClick = { tab = 0 },
-                icon = { Icon(Icons.Filled.Dashboard, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                icon = { Icon(PocketVmIcons.Dashboard, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 text = { Text("概览") },
             )
             Tab(
                 selected = tab == 1,
                 onClick = { tab = 1 },
-                icon = { Icon(Icons.AutoMirrored.Filled.Article, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                icon = { Icon(PocketVmIcons.Article, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 text = { Text("日志") },
             )
             Tab(
                 selected = tab == 2,
                 onClick = { tab = 2 },
-                icon = { Icon(Icons.Filled.Speed, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                icon = { Icon(PocketVmIcons.Speed, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 text = { Text("性能") },
             )
             Tab(
                 selected = tab == 3,
                 onClick = { tab = 3 },
-                icon = { Icon(Icons.Filled.Terminal, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                icon = { Icon(PocketVmIcons.Terminal, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 text = { Text("SSH") },
             )
         }
@@ -253,6 +254,8 @@ fun ConsoleScreen(
             0 -> OverviewTab(
                 state = state,
                 vm = vm,
+                consoleLog = consoleLog,
+                metricsByVmFlow = metricsByVmFlow,
                 runtime = runtime,
                 running = running,
                 otherRunning = otherRunning,
@@ -271,7 +274,7 @@ fun ConsoleScreen(
                 onGuestText = onGuestText,
                 onBootFromShell = onBootFromShell,
                 onCopyError = {
-                    clipboard.setText(AnnotatedString(errorReport(runtime, state.log)))
+                    clipboard.setText(AnnotatedString(errorReport(runtime, consoleLog.log)))
                     copiedError = true
                 },
                 onOpenLogs = { tab = 1 },
@@ -283,6 +286,7 @@ fun ConsoleScreen(
             1 -> LogsTab(
                 state = state,
                 vm = vm,
+                consoleLog = consoleLog,
                 running = running,
                 showArgv = showArgv,
                 followLog = followLog,
@@ -292,7 +296,12 @@ fun ConsoleScreen(
                 onToggleFollow = { followLog = !followLog },
                 onSerialSend = onSerialSend,
             )
-            2 -> PerformanceTab(state = state, running = running)
+            2 -> PerformanceTab(
+                state = state,
+                vmId = vm.id,
+                metricsByVmFlow = metricsByVmFlow,
+                running = running,
+            )
             3 -> SshTab(
                 state = state,
                 vm = vm,
@@ -328,7 +337,7 @@ fun ConsoleScreen(
                 modifier = Modifier.weight(1f).height(48.dp),
             ) {
                 Icon(
-                    if (running) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                    if (running) PocketVmIcons.Stop else Icons.Filled.PlayArrow,
                     contentDescription = null,
                 )
                 Text(if (running) "停止" else "启动", modifier = Modifier.padding(start = 6.dp))
@@ -350,12 +359,15 @@ fun ConsoleScreen(
 @Composable
 private fun PerformanceTab(
     state: UiState,
+    vmId: String,
+    metricsByVmFlow: StateFlow<Map<String, dev.pocketvm.diagnostics.VmMetrics?>>,
     running: Boolean,
 ) {
-    val metrics = state.metrics
+    val metricsByVm by metricsByVmFlow.collectAsStateWithLifecycle()
+    val metrics = metricsByVm[vmId]
     if (!running || metrics == null) {
         EmptyState(
-            icon = Icons.Filled.Insights,
+            icon = PocketVmIcons.Insights,
             title = "暂无性能数据",
             subtitle = "虚拟机运行中后，这里以 1 秒间隔采样 QEMU 进程的 CPU、每 vCPU 占用、" +
                 "内存与磁盘 I/O；数据来自 /proc 与 QMP，不需要客户机里装 agent。",
@@ -508,6 +520,8 @@ private fun takeLastLines(text: String, count: Int): String =
 private fun OverviewTab(
     state: UiState,
     vm: VmConfig,
+    consoleLog: ConsoleLogState,
+    metricsByVmFlow: StateFlow<Map<String, dev.pocketvm.diagnostics.VmMetrics?>>,
     runtime: VmRuntimeState,
     running: Boolean,
     otherRunning: VmRuntimeState.Running?,
@@ -696,7 +710,7 @@ private fun OverviewTab(
                         ),
                     ) {
                         Icon(
-                            if (running) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                            if (running) PocketVmIcons.Stop else Icons.Filled.PlayArrow,
                             contentDescription = null,
                         )
                         Text(if (running) "停止" else "启动", modifier = Modifier.padding(start = 6.dp))
@@ -898,6 +912,7 @@ private fun OverviewTab(
             TelemetrySection(
                 state = state,
                 vm = vm,
+                metricsByVmFlow = metricsByVmFlow,
                 running = running,
                 usedBytes = usedBytes,
                 onOpenPerformance = onOpenPerformance,
@@ -918,7 +933,7 @@ private fun OverviewTab(
                         ),
                     ) {
                         Icon(
-                            if (running) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                            if (running) PocketVmIcons.Stop else Icons.Filled.PlayArrow,
                             contentDescription = null,
                         )
                         Text(if (running) "停止" else "启动", modifier = Modifier.padding(start = 6.dp))
@@ -1011,10 +1026,10 @@ private fun OverviewTab(
                 },
             ) {
                 // Stitch 的日志行（spice-vdagent、virgl3d）是假的：这里只放
-                // state.serial / state.log 的原文尾部，一字不改。
+                // consoleLog.serial / consoleLog.log 的原文尾部，一字不改。
                 Text("固件输出（串口）", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    takeLastLines(state.serial, 8).ifBlank {
+                    takeLastLines(consoleLog.serial, 8).ifBlank {
                         if (running) {
                             "（客户机还没有任何串口输出：固件仍在初始化，或启动项里没有可引导介质）"
                         } else {
@@ -1031,7 +1046,7 @@ private fun OverviewTab(
                 )
                 Text("QEMU 输出", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    takeLastLines(state.log, 8).ifBlank {
+                    takeLastLines(consoleLog.log, 8).ifBlank {
                         if (running) "（QEMU 正常运行时不会输出内容，画面请用 VNC 客户端连接）"
                         else "（暂无输出）"
                     },
@@ -1050,16 +1065,18 @@ private fun OverviewTab(
 
 
 
-/** Stitch 遥测区的 2×2 网格：vCPU、内存、磁盘 I/O、虚拟盘，全部来自 state.metrics 与磁盘用量。 */
+/** Stitch 遥测区的 2×2 网格：vCPU、内存、磁盘 I/O、虚拟盘，全部来自 metricsByVm 与磁盘用量。 */
 @Composable
 private fun TelemetrySection(
     state: UiState,
     vm: VmConfig,
+    metricsByVmFlow: StateFlow<Map<String, dev.pocketvm.diagnostics.VmMetrics?>>,
     running: Boolean,
     usedBytes: Long,
     onOpenPerformance: () -> Unit,
 ) {
-    val metrics = state.metrics
+    val metricsByVm by metricsByVmFlow.collectAsStateWithLifecycle()
+    val metrics = metricsByVm[vm.id]
     SectionCard(
         title = "实时负载",
         subtitle = "宿主机侧采样（/proc + QMP）· 1 秒一拍 · 不需要客户机装 agent",
@@ -1078,7 +1095,7 @@ private fun TelemetrySection(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MiniCard(
-                icon = Icons.Filled.Speed,
+                icon = PocketVmIcons.Speed,
                 label = "vCPU 占用",
                 value = "${metrics.cpuPercent.toInt()}%",
                 modifier = Modifier.weight(1f),
@@ -1099,7 +1116,7 @@ private fun TelemetrySection(
             val phoneMb = state.deviceMemoryMb
             val rss = metrics.rssMb
             MiniCard(
-                icon = Icons.Filled.Memory,
+                icon = PocketVmIcons.Memory,
                 label = "内存 RSS",
                 value = rss?.let { "$it MB" } ?: "不可用",
                 modifier = Modifier.weight(1f),
@@ -1126,7 +1143,7 @@ private fun TelemetrySection(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MiniCard(
-                icon = Icons.Filled.Storage,
+                icon = PocketVmIcons.Storage,
                 label = "磁盘读",
                 value = metrics.readMBs?.let(::formatRate) ?: "不可用",
                 modifier = Modifier.weight(1f),
@@ -1142,7 +1159,7 @@ private fun TelemetrySection(
                 )
             }
             MiniCard(
-                icon = Icons.Filled.Folder,
+                icon = PocketVmIcons.Folder,
                 label = "虚拟盘",
                 value = "${usedBytes / (1024 * 1024)} MB",
                 modifier = Modifier.weight(1f),
@@ -1209,6 +1226,7 @@ private fun MiniCard(
 private fun LogsTab(
     state: UiState,
     vm: VmConfig,
+    consoleLog: ConsoleLogState,
     running: Boolean,
     showArgv: Boolean,
     followLog: Boolean,
@@ -1231,7 +1249,7 @@ private fun LogsTab(
                 subtitle = if (running) "UEFI 与引导程序的控制台，实时追加" else "未运行",
             ) {
                 Text(
-                    state.serial.ifBlank {
+                    consoleLog.serial.ifBlank {
                         if (running) {
                             "（客户机还没有任何串口输出：固件仍在初始化，或启动项里没有可引导介质）"
                         } else {
@@ -1299,7 +1317,7 @@ private fun LogsTab(
                     )
                 }
                 Text(
-                    state.log.ifBlank {
+                    consoleLog.log.ifBlank {
                         if (running) "（QEMU 正常运行时不会输出内容，画面请用 VNC 客户端连接）"
                         else "（暂无输出）"
                     },
@@ -1366,7 +1384,7 @@ private fun SshTab(
 ) {
     if (!running) {
         EmptyState(
-            icon = Icons.Filled.Terminal,
+            icon = PocketVmIcons.Terminal,
             title = "虚拟机未运行",
             subtitle = "启动虚拟机后，这里可以通过 SSH 连接客户机执行命令。需要客户机里已启动 sshd，" +
                 "并在编辑页添加「主机端口 → 客户机 22」的端口转发。",

@@ -1,5 +1,7 @@
 package dev.pocketvm.ui
 
+import dev.pocketvm.ui.icons.PocketVmIcons
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,9 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pocketvm.core.model.RunManifest
 import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.core.model.VmPlatform
@@ -51,6 +52,7 @@ import dev.pocketvm.ui.theme.ShapeCard
 import dev.pocketvm.ui.theme.ShapeChip
 import dev.pocketvm.ui.theme.Success
 import dev.pocketvm.ui.theme.Warning
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * 虚拟机列表：布局与组件按 Stitch 首页设计（宿主状态卡片、筛选 chips、
@@ -66,6 +68,8 @@ import dev.pocketvm.ui.theme.Warning
 @Composable
 fun VmListScreen(
     state: UiState,
+    /** 每秒性能采样；只在列表页可见时收集，不进入根 UiState。 */
+    metricsByVmFlow: StateFlow<Map<String, dev.pocketvm.diagnostics.VmMetrics?>>,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     onNew: () -> Unit,
@@ -83,6 +87,7 @@ fun VmListScreen(
     }
     val runningCount = state.vms.count { isLive(it.id) }
     val stoppedCount = state.vms.size - runningCount
+    val metricsByVm by metricsByVmFlow.collectAsStateWithLifecycle()
     val env = state.env
     var pendingDelete by remember { mutableStateOf<VmConfig?>(null) }
     var envExpanded by remember { mutableStateOf(false) }
@@ -160,7 +165,7 @@ fun VmListScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     EmptyState(
-                        icon = Icons.Filled.Computer,
+                        icon = PocketVmIcons.Computer,
                         title = "还没有虚拟机",
                         subtitle = "新建后会自动创建 64 GB 精简置备磁盘与独立 UEFI 变量存储。",
                         actionLabel = "新建虚拟机",
@@ -186,7 +191,7 @@ fun VmListScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         EmptyState(
-                            icon = Icons.Filled.Computer,
+                            icon = PocketVmIcons.Computer,
                             title = if (filter == VmFilter.RUNNING) "没有正在运行的虚拟机" else "没有已停止的虚拟机",
                             subtitle = if (filter == VmFilter.RUNNING) "启动一台虚拟机后，它会出现在这里。" else "全部虚拟机都在运行中。",
                         )
@@ -202,7 +207,7 @@ fun VmListScreen(
                         androidDiskFormat = state.androidFormats[vm.id] ?: "raw",
                         runtime = state.runtimes[vm.id] ?: VmRuntimeState.Idle,
                         runningId = if (state.runtimes[vm.id] is VmRuntimeState.Running) vm.id else null,
-                        metrics = state.metricsByVm[vm.id],
+                        metrics = metricsByVm[vm.id],
                         busy = state.busy,
                         lastRun = state.lastRuns[vm.id],
                         onOpen = { onOpen(vm.id) },
@@ -500,7 +505,7 @@ private fun VmCard(
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                             Icon(
-                                Icons.Filled.Computer,
+                                PocketVmIcons.Computer,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                             )
@@ -703,7 +708,7 @@ private fun VmCard(
                         },
                     ) {
                         Icon(
-                            if (isRunning) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                            if (isRunning) PocketVmIcons.Stop else Icons.Filled.PlayArrow,
                             contentDescription = null,
                         )
                         Text(

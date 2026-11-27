@@ -73,16 +73,13 @@ data class EnvSnapshot(
     val pageSizeKb: Long? = null,
 )
 
-data class UiState(
-    val vms: kotlin.collections.List<VmConfig> = emptyList(),
-    val runtime: VmRuntimeState = VmRuntimeState.Idle,
-    /** 所有 VM 的运行态（多机同跑）；列表/详情按 vmId 取用。 */
-    val runtimes: Map<String, VmRuntimeState> = emptyMap(),
-    /** 当前 UI 聚焦的 VM（控制台/诊断显示它的状态流）。 */
-    val activeVmId: String? = null,
-    val metricsByVm: Map<String, dev.pocketvm.diagnostics.VmMetrics?> = emptyMap(),
-    val diagByVm: Map<String, dev.pocketvm.diagnostics.DiagSnapshot> = emptyMap(),
-    val diagEventsByVm: Map<String, List<dev.pocketvm.diagnostics.DiagEvent>> = emptyMap(),
+/**
+ * 控制台高频日志状态。
+ *
+ * 从 [UiState] 里拆出来，避免 1Hz 的日志/串口文本把整个根界面重组；
+ * 只有 ConsoleScreen 在可见时收集它（见 AppNavHost 的 setConsoleActive）。
+ */
+data class ConsoleLogState(
     val log: String = "",
     /**
      * Tail of the guest's serial console. QEMU stays silent on a healthy launch,
@@ -90,6 +87,17 @@ data class UiState(
      * option, the installer asking for a keypress, or a Shell drop.
      */
     val serial: String = "",
+)
+
+data class UiState(
+    val vms: kotlin.collections.List<VmConfig> = emptyList(),
+    val runtime: VmRuntimeState = VmRuntimeState.Idle,
+    /** 所有 VM 的运行态（多机同跑）；列表/详情按 vmId 取用。 */
+    val runtimes: Map<String, VmRuntimeState> = emptyMap(),
+    /** 当前 UI 聚焦的 VM（控制台/诊断显示它的状态流）。 */
+    val activeVmId: String? = null,
+    val diagByVm: Map<String, dev.pocketvm.diagnostics.DiagSnapshot> = emptyMap(),
+    val diagEventsByVm: Map<String, List<dev.pocketvm.diagnostics.DiagEvent>> = emptyMap(),
     val argv: kotlin.collections.List<String> = emptyList(),
     val env: EnvSnapshot? = null,
     val firmwareOptions: kotlin.collections.List<String> = emptyList(),
@@ -111,8 +119,6 @@ data class UiState(
     val localIp: String? = null,
     /** 本机是否有默认网络（ConnectivityManager 实时推，默认 true 免得首帧闪「未连接」）。 */
     val networkAvailable: Boolean = true,
-    /** Latest performance sample of the running VM; null when nothing runs. */
-    val metrics: dev.pocketvm.diagnostics.VmMetrics? = null,
     /** 诊断看板数据：T2 watchdog 的 diag / diagEvents 在这里映射为 UI 契约。 */
     val diagnostics: WatchdogUiState = WatchdogUiState(),
     /** 电池优化白名单状态；null 表示未知。false 时诊断页提示去设置「无限制」。 */
@@ -167,6 +173,20 @@ class VmViewModel @Inject constructor(
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
+
+    private val _consoleLog = MutableStateFlow(ConsoleLogState())
+    /** 控制台日志/串口尾部；独立于 [ui]，避免日志刷新驱动全局重组。 */
+    val consoleLog: StateFlow<ConsoleLogState> = _consoleLog.asStateFlow()
+
+    /**
+     * 所有 VM 的每秒性能采样；独立于 [ui]。
+     *
+     * 列表、详情、控制台各自按需收集，只让需要展示实时数字的页面重组，
+     * 根界面和无关页面不再因为 1Hz 的 CPU/RSS 采样被带着刷新。
+     */
+    private val _metricsByVm = MutableStateFlow<Map<String, dev.pocketvm.diagnostics.VmMetrics?>>(emptyMap())
+    val metricsByVm: StateFlow<Map<String, dev.pocketvm.diagnostics.VmMetrics?>> =
+        _metricsByVm.asStateFlow()
 
     init {
         probeEnvironment()
@@ -237,13 +257,11 @@ class VmViewModel @Inject constructor(
             lastConsoleVmId = vmId
         }
         refreshBatteryState()
-        _ui.update {
-            it.copy(
-                log = vmId?.let { sessions.readLog(it) } ?: "",
-                serial = vmId?.let { sessions.readSerialTail(it) } ?: "",
-                notice = null,
-            )
-        }
+        _consoleLog.value = ConsoleLogState(
+            log = vmId?.let { sessions.readLog(it) } ?: "",
+            serial = vmId?.let { sessions.readSerialTail(it) } ?: "",
+        )
+        _ui.update { it.copy(notice = null) }
     }
 
     /** 切换 UI 聚焦的 VM（控制台/诊断按它展示状态流）。 */
@@ -252,7 +270,6 @@ class VmViewModel @Inject constructor(
             st.copy(
                 activeVmId = vmId,
                 runtime = st.runtimes[vmId] ?: VmRuntimeState.Idle,
-                metrics = st.metricsByVm[vmId],
                 diagnostics = WatchdogUiState(
                     enabled = true,
                     snapshot = st.diagByVm[vmId],
@@ -306,10 +323,11 @@ class VmViewModel @Inject constructor(
             // 这里只清状态、起 QEMU；从列表/详情启动时调用方会同时导航到控制台。
             _ui.update {
                 it.copy(
-                    busy = true, notice = null, log = "",
+                    busy = true, notice = null,
                     sshOutput = "", sshRunning = false,
                 )
             }
+            _consoleLog.value = ConsoleLogState()
             withContext(Dispatchers.IO) { sshConsole.disconnect() }
             val outcome = sessions.start(vm)
             // The CD fell back to virtio-scsi: remember it so the next start skips
@@ -360,12 +378,14 @@ class VmViewModel @Inject constructor(
                 is LaunchOutcome.Rejected -> outcome.report.errors.joinToString("\n") { it.message }
                 is LaunchOutcome.Failed -> listOfNotNull(outcome.message, outcome.hint).joinToString("\n")
             }
+            _consoleLog.value = ConsoleLogState(
+                log = sessions.readLog(vmId),
+                serial = sessions.readSerialTail(vmId),
+            )
             _ui.update {
                 it.copy(
                     busy = false,
                     notice = message,
-                    log = sessions.readLog(vmId),
-                    serial = sessions.readSerialTail(vmId),
                     argv = vmId?.let { id -> sessions.currentRun(id)?.argv } ?: it.argv,
                 )
             }
@@ -378,11 +398,11 @@ class VmViewModel @Inject constructor(
             sessions.stop(vmId)
             // 前台服务/唤醒锁由 VmSession 在进程真正退出后释放。
             val stillRunning = sessions.isRunning(vmId)
+            _consoleLog.value = _consoleLog.value.copy(log = sessions.readLog(vmId))
             _ui.update {
                 it.copy(
                     busy = false,
                     notice = if (stillRunning) "已发送关机请求，等待 Windows 响应…" else "虚拟机已停止",
-                    log = sessions.readLog(vmId),
                 )
             }
         }
@@ -393,10 +413,12 @@ class VmViewModel @Inject constructor(
      * P1：vmId 由调用方（控制台页）传进来，不再从已删除的 Screen 里取。
      */
     fun refreshLog(vmId: String?) {
+        _consoleLog.value = ConsoleLogState(
+            log = vmId?.let { sessions.readLog(it) } ?: "",
+            serial = vmId?.let { sessions.readSerialTail(it) } ?: "",
+        )
         _ui.update {
             it.copy(
-                log = vmId?.let { sessions.readLog(it) } ?: "",
-                serial = vmId?.let { sessions.readSerialTail(it) } ?: "",
                 argv = vmId?.let { id -> sessions.currentRun(id)?.argv } ?: it.argv,
             )
         }
@@ -745,11 +767,11 @@ class VmViewModel @Inject constructor(
             _ui.update { it.copy(busy = true, notice = "已卸载安装介质，正在从虚拟磁盘重启…") }
             sessions.stop(vmId)
             val started = sessions.start(updated) is LaunchOutcome.Started
+            _consoleLog.value = _consoleLog.value.copy(log = sessions.readLog(vmId))
             _ui.update {
                 it.copy(
                     busy = false,
                     notice = if (started) "已卸载介质，正在从虚拟磁盘启动" else "介质已卸载，但重启失败，请手动启动",
-                    log = sessions.readLog(vmId),
                 )
             }
         }
@@ -876,11 +898,8 @@ class VmViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            sessions.metrics.collect { map ->
-                _ui.update { st ->
-                    st.copy(metricsByVm = map, metrics = st.activeVmId?.let { id -> map[id] })
-                }
-            }
+            // 性能采样是 1Hz 高频流，独立于 UiState；只由展示实时数字的页面收集。
+            sessions.metrics.collect { map -> _metricsByVm.value = map }
         }
         // T2 的看门狗快照与事件都已在内存里（每 5 秒整体替换），这里只做
         // 合流与 UI 契约映射；不解析 jsonl，也不在 UI 侧重算判定。
@@ -930,22 +949,27 @@ class VmViewModel @Inject constructor(
                                 } else null,
                             )
                         }
+                        if (needLog) {
+                            _consoleLog.update { current ->
+                                val nextLog = if (tick.log != current.log) tick.log else current.log
+                                val nextSerial = if (tick.serial != current.serial) tick.serial else current.serial
+                                if (nextLog == current.log && nextSerial == current.serial) {
+                                    current
+                                } else {
+                                    ConsoleLogState(nextLog, nextSerial)
+                                }
+                            }
+                        }
                         _ui.update { current ->
                             val nextUsage = if (tick.vmId != null && tick.usedBytes != null) {
                                 current.diskUsage + (tick.vmId to tick.usedBytes)
                             } else {
                                 current.diskUsage
                             }
-                            val nextLog = if (needLog && tick.log != current.log) tick.log else current.log
-                            val nextSerial = if (needLog && tick.serial != current.serial) tick.serial else current.serial
-                            if (nextLog == current.log && nextSerial == current.serial && nextUsage == current.diskUsage) {
+                            if (nextUsage == current.diskUsage) {
                                 current
                             } else {
-                                current.copy(
-                                    log = nextLog,
-                                    serial = nextSerial,
-                                    diskUsage = nextUsage,
-                                )
+                                current.copy(diskUsage = nextUsage)
                             }
                         }
                     }

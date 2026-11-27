@@ -29,10 +29,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pocketvm.core.model.LaunchMode
 import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.core.model.VmPlatform
 import dev.pocketvm.core.model.VmRuntimeState
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * 虚拟机详情页：管理中心（P1）。
@@ -41,7 +43,7 @@ import dev.pocketvm.core.model.VmRuntimeState
  * 能对它做什么」：
  * - 基本信息：平台、状态、CPU / 内存 / 磁盘；
  * - 快捷操作：启动 / 停止（没有重启：PocketVM 没有重启功能，重启请先停止再启动）；
- * - 运行概览：运行中才有的 CPU / 内存 / 时长（来自 state.metrics，不另外订阅）；
+ * - 运行概览：运行中才有的 CPU / 内存 / 时长（来自独立的 metricsByVm，按需收集）；
  * - 管理入口：控制台、配置、诊断中心、连接信息（VNC）；
  * - 虚拟机信息：固件 / 介质 / 显示 / 启动模式等完整配置（本页直接展示，
  *   不再单开一页）。
@@ -50,6 +52,8 @@ import dev.pocketvm.core.model.VmRuntimeState
 @Composable
 fun VmDetailScreen(
     state: UiState,
+    /** 每秒性能采样；详情页可见时才收集，不进入根 UiState。 */
+    metricsByVmFlow: StateFlow<Map<String, dev.pocketvm.diagnostics.VmMetrics?>>,
     vm: VmConfig,
     contentPadding: PaddingValues,
     onBack: () -> Unit,
@@ -68,7 +72,8 @@ fun VmDetailScreen(
     val otherRunning = state.runtimes.entries
         .firstOrNull { it.key != vm.id && it.value is VmRuntimeState.Running }
         ?.value as? VmRuntimeState.Running
-    val metrics = state.metricsByVm[vm.id]
+    val metricsByVm by metricsByVmFlow.collectAsStateWithLifecycle()
+    val metrics = metricsByVm[vm.id]
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmClone by remember { mutableStateOf(false) }
 

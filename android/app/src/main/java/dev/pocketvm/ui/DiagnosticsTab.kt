@@ -1,5 +1,7 @@
 package dev.pocketvm.ui
 
+import dev.pocketvm.ui.icons.PocketVmIcons
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,8 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -385,7 +385,7 @@ internal fun WatchdogDisabledPanel(onExport: () -> Unit) {
         verticalArrangement = Arrangement.Center,
     ) {
         EmptyState(
-            icon = Icons.Filled.MonitorHeart,
+            icon = PocketVmIcons.MonitorHeart,
             title = "诊断采样未启用",
             subtitle = "当前构建没有可用的 RuntimeWatchdog。你仍然可以导出诊断包（含历史日志与运行清单）。",
             actionLabel = "导出诊断包",
@@ -406,7 +406,7 @@ internal fun EmptyPanel(
         verticalArrangement = Arrangement.Center,
     ) {
         EmptyState(
-            icon = Icons.Filled.MonitorHeart,
+            icon = PocketVmIcons.MonitorHeart,
             title = title,
             subtitle = subtitle,
             actionLabel = actionLabel,

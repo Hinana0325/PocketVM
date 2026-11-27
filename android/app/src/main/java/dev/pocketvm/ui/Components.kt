@@ -1,5 +1,7 @@
 package dev.pocketvm.ui
 
+import dev.pocketvm.ui.icons.PocketVmIcons
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -26,11 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -140,7 +138,7 @@ fun CollapsibleSection(
         headerEnd = {
             IconButton(onClick = onToggle, modifier = Modifier.size(28.dp)) {
                 Icon(
-                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    if (expanded) PocketVmIcons.ExpandLess else PocketVmIcons.ExpandMore,
                     contentDescription = if (expanded) "收起" else "展开",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -290,8 +288,8 @@ private data class NavDestination(val destination: TopLevelDestination, val labe
 @Composable
 fun PocketNavBar(current: TopLevelDestination, onSelect: (TopLevelDestination) -> Unit) {
     val items = listOf(
-        NavDestination(TopLevelDestination.HOME, "虚拟机", Icons.Filled.Computer),
-        NavDestination(TopLevelDestination.ENVIRONMENT, "环境", Icons.Filled.Memory),
+        NavDestination(TopLevelDestination.HOME, "虚拟机", PocketVmIcons.Computer),
+        NavDestination(TopLevelDestination.ENVIRONMENT, "环境", PocketVmIcons.Memory),
         NavDestination(TopLevelDestination.ABOUT, "关于", Icons.Filled.Info),
     )
     Row(
@@ -645,7 +643,7 @@ fun ReadinessBanner(
         headerEnd = {
             IconButton(onClick = onToggle, modifier = Modifier.size(28.dp)) {
                 Icon(
-                    if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    if (expanded) PocketVmIcons.ExpandLess else PocketVmIcons.ExpandMore,
                     contentDescription = if (expanded) "收起" else "展开",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

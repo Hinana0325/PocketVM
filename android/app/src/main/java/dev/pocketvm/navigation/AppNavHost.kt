@@ -112,6 +112,7 @@ fun AppNavHost(
         composable<Home> {
             VmListScreen(
                 state = state,
+                metricsByVmFlow = vm.metricsByVm,
                 contentPadding = padding,
                 onNew = {
                     createVm.startNew()
@@ -195,6 +196,7 @@ fun AppNavHost(
             } else {
                 VmDetailScreen(
                     state = state,
+                    metricsByVmFlow = vm.metricsByVm,
                     vm = target,
                     contentPadding = topBarScreenPadding,
                     onBack = pop,
@@ -240,6 +242,8 @@ fun AppNavHost(
                 ConsoleScreen(
                     state = state,
                     vm = target,
+                    consoleLogFlow = vm.consoleLog,
+                    metricsByVmFlow = vm.metricsByVm,
                     contentPadding = topBarScreenPadding,
                     onStart = { vm.start(target.id) },
                     onStop = { vm.stop(target.id) },
