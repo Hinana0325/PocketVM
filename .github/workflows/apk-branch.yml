@@ -24,13 +24,14 @@ jobs:
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
-          if [ -n "$SIGNING_KEY" ]; then
-            mkdir -p "$HOME/.pocketvm"
-            printf '%s' "$SIGNING_KEY" | base64 -d > "$HOME/.pocketvm/pocketvm-signing.jks"
-            echo "sideload signing key ready"
-          else
-            echo "SIGNING_KEY not configured; falling back to the default debug key"
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "SIGNING_KEY is required: a runner-generated debug key cannot update an installed PocketVM."
+            echo "Configure the repository secret SIGNING_KEY with the base64 of ~/.pocketvm/pocketvm-signing.jks."
+            exit 1
           fi
+          mkdir -p "$HOME/.pocketvm"
+          printf '%s' "$SIGNING_KEY" | base64 -d > "$HOME/.pocketvm/pocketvm-signing.jks"
+          echo "sideload signing key ready"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
