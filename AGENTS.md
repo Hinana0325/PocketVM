@@ -60,7 +60,7 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 ```
 
 - `scripts/verify.sh` 是**提交前唯一需要手工跑的自检**：检查执行层架构、跑单元测试、检查 APK 的 `extractNativeLibs=true`。bash-only，SDK 位置先看 `ANDROID_HOME`、再退到 `android/local.properties` 的 `sdk.dir`；没有 `file(1)` 时直接读 ELF 头（e_machine=0xb7）判断架构，所以在 Git Bash 里也能跑，别在 PowerShell 里跑。
-  - **Windows 本机已支持直接跑 JVM 单测**：此前因系统环境变量 PATH 中第三方工具遗留的未闭合双引号破坏命令行解析（报 `ClassNotFoundException: <路径片段>`），现已在 `gradlew.bat` 加入 PATH 双引号自动净化，并在 `build.gradle.kts` 中配置了防御性 Pathing Jar 机制。Windows 下直接跑 `.\gradlew.bat :app:testDebugUnitTest` 即可运行全部 368 个纯 JVM 单元测试（无需退回 CI）。
+  - **Windows 本机已支持直接跑 JVM 单测**：此前因系统环境变量 PATH 中第三方工具遗留的未闭合双引号破坏命令行解析（报 `ClassNotFoundException: <路径片段>`），现已在 `gradlew.bat` 加入 PATH 双引号自动净化，并在 `build.gradle.kts` 中配置了防御性 Pathing Jar 机制。Windows 下直接跑 `.\gradlew.bat :app:testDebugUnitTest` 即可运行全部 386 个纯 JVM 单元测试（无需退回 CI）。
 - 需要 JDK 17+ 与 Android SDK 37；Windows 下用 `gradlew.bat`。
 - 有 GitHub Actions CI（`.github/workflows/ci.yml`，在 JDK 17 + Android SDK 37 上跑单元测试）；没有 pre-commit 配置。
 
@@ -160,9 +160,15 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 - 测试数量会随分支变化；文档统一写「以 `:app:testDebugUnitTest` 实跑为准」，不要引用历史记录里的旧数字（37/67、14 文件/133 均已作废）。
 - README 的「验证状态」记录：真机启动 **已通过**（小米 14 Pro / Android 16），Windows 安装 **已完成并到桌面**（2026-11-12 真机：审计模式建 pvm 账户 + 优化盘，UEFI+ramfb 启动到桌面）。只认有会话证据的结论，不要把沙箱结论当成真机结论，也不要把「进行中」写成通过；P1 验收与 minor 升版是人类 owner 的决策（D4）。
 
+## UI 与构建约定（2026-11-18）
+
+- **图标只用 `material-icons-core`**：扩展图标在 `ui/icons/PocketVmIcons.kt`（15 个 `ImageVector`）。不要再引 `material-icons-extended`：Debug APK 实测会多约 30 MB，且 dex 编译变慢。
+- **控制台高频状态**：日志/串口走 `VmViewModel.consoleLog: StateFlow<ConsoleLogState>`，性能采样走 `VmViewModel.metricsByVm: StateFlow<Map<String, VmMetrics?>>`，都不要塞回 `UiState`；`tickLog` 只在 `consoleActive` 时读日志/串口。列表/详情/控制台按需收集 metrics，根界面不再因 1Hz 采样重组。
+- 本机 `.\gradlew.bat :app:testDebugUnitTest` 可直接跑 386 个纯 JVM 单测（45 套件，6 个依赖宿主机 `qemu-img`/`qemu-io` 的用例按 `assumeTrue` 跳过）；Windows 32K 命令行限制由 `gradlew.bat` 的 PATH 净化 + `Test` 任务的 Manifest Pathing Jar 解决。
+
 ## 仓库状态与发布
 
-- **统一侧载签名（2026-11-12）**：本机与 CI 必须用同一把 key，APK 才能互相覆盖升级。私钥**不进仓库**：本地放在 `~/.pocketvm/pocketvm-signing.jks`（或用 `-Ppvm.storeFile` / `PVM_KEYSTORE` 指路径），CI 由 workflow 从 Secret `SIGNING_KEY`（base64）解码到同一位置；`app/build.gradle.kts` 的 debug / perf 优先用 `signingConfigs["sideload"]`，找不到就回退 SDK 默认 debug key（新机器开箱能构建，只是签名不通用）。固定口令是 `pocketvm-sideload`（非机密，保护对象是 .jks 文件）。**换 key 后手机上已装的旧包必须卸载重装一次**（签名不同无法覆盖）。
+- **统一侧载签名（2026-11-12）**：本机与 CI 必须用同一把 key，APK 才能互相覆盖升级。私钥**不进仓库**：本地放在 `~/.pocketvm/pocketvm-signing.jks`（或用 `-Ppvm.storeFile` / `PVM_KEYSTORE` 指路径），CI 由 workflow 从 Secret `SIGNING_KEY`（base64）解码到同一位置；`app/build.gradle.kts` 的 debug / perf 优先用 `signingConfigs["sideload"]`，找不到就回退 SDK 默认 debug key（新机器开箱能构建，只是签名不通用）。**CI（`apk-branch.yml` / `release.yml`）缺 `SIGNING_KEY` 时直接失败，不再回退 runner debug key**——2026-11-12 的主包就是回退到 runner 的 `ace986…` key，私钥随 runner 销毁，导致后续 Sideload 包无法覆盖（见 `docs/troubleshooting.md`）。固定口令是 `pocketvm-sideload`（非机密，保护对象是 .jks 文件）。**换 key 后手机上已装的旧包必须卸载重装一次**（签名不同无法覆盖）。
 - 这个工作副本**有 `.git`**（remote `https://github.com/Hinana0325/PocketVM.git`），历史 commit 正常可查（历史作者为 `Hinana0325`）。当前**没有配置** `user.name` / `user.email`，提交时必须显式 `-c user.name="PocketVM-<角色>" -c user.email="<role>@pocketvm.local"`，不要写 git config。**推送链路（2026-10-25 实测）**：github.com:443 可达，但沙箱默认无凭据（`gh` 未登录、沙箱 credential helper 不吐 github.com 凭据、agent-gateway 的 token 服务报 `Connector "github" is not authorized`）。授权形式有两种：① 用户在 CodeBuddy 设置页「连接器」授权 GitHub；② **用户直接给出 token**（0.10.9 即由用户提供 token 推送成功）。拿到 token 后用一次性 URL 推：`git push https://oauth2:${GITHUB_TOKEN}@github.com/Hinana0325/PocketVM.git main`（不动 origin 配置，无需事后清理；token 只经环境变量传递，绝不写进仓库）。这是对外可见的显式动作，未经用户确认不要跑。
 - **历史陷阱（0.10.9 收敛时实测，勿再踩）**：远端 main 曾被 `push_via_api.py` 逐 commit 重建，与本地旧历史**消息一一对应但 SHA 全不同**（本地 `d4b8989` ≡ 远端 `82484327`：140 个文件 blob 全部一致，仅 `scripts/release_0.10.5.py`、`release_0.10.6_and_0.10.8.py` 的可执行位被推成 755 而本地是 644）；且本地历史缺远端 0.10.5 及 7 个中间 commit（内容已含在后续 commit 里，累积树等价，无实质丢失）。**收敛方式：`git rebase --onto <远端main> <本地对应commit>` 后 fast-forward 推送，切勿 force push**。判断内容是否等价：API 递归比 tree/blob（本地 `git ls-tree -r -t` vs `GET /repos/Hinana0325/PocketVM/git/trees/<sha>?recursive=1`，注意比 mode 不只是 blob SHA）；git 协议 fetch 全历史在沙箱会卡死（>4 min），`--depth` 浅 fetch 或纯 API 比对快得多，push 增量则只要 1 秒。
 - `scripts/push_via_api.py` / `gh-sync.py` 是更早的 API 推送方案（读 `GH_TOKEN`、走 api.github.com git data API），为「git-over-HTTPS 不通 + 工作副本无 .git」的时代而写，两个前提现在都不成立；当前同样卡在拿不到 token。别被 gh-sync.py docstring 里「没有 .git」的旧描述误导。

@@ -7,7 +7,11 @@ Compose UI (ui/)
     ↓ 只调用 ViewModel
 VmViewModel ── 持有 UiState，不碰进程
     ↓
-VmSession (runtime/) ── 唯一的进程所有者：校验 → 置备 → fork → 确认 → 监督
+VmSession (runtime/) ── 唯一的进程所有者：预检 → 置备 → fork → 确认 → 监督
+    ├─ QemuLaunchLadder  标准→兼容→最小降级循环、manifest/QMP 健康窗口
+    ├─ SerialRescueWatcher 串口监听与 UEFI Shell 自动救援
+    ├─ LiveSnapshotController savevm/loadvm
+    ├─ VmWatchdogController 运行期 QMP/VNC/串口/线程采样
     ├─ QemuEnvironment   找到可执行文件并 *真的执行一次* 验证
     ├─ QemuCommandBuilder 纯函数，argv 可单测
     ├─ QmpClient         Unix socket 上的 QMP，用于优雅关机
@@ -34,10 +38,10 @@ Idle → Preparing(step) → Running(pid, port) → Stopping → Exited(code, hi
 | 2 | `ConfigValidator` 校验内存/固件/ISO/权限 | 阻止 fork，返回结构化错误列表 |
 | 3 | `FirmwareManager.prepare()` 校验 code/vars 等长，缺失则按 code 大小创建 | 不等长 → 明确提示删除 vars 重建 |
 | 4 | `DiskProvisioner.ensure()` qemu-img 或内置 QCOW2 写入器，只产出 qcow2 | 置备失败 → 中止，不产生半成品 manifest |
-| 5 | 构建 argv | 纯函数，无失败路径 |
+| 5 | `QemuLaunchLadder` 按档位构建 argv | 纯函数，无失败路径 |
 | 6 | **写 manifest**（argv / 固件 / 磁盘 / 日志路径） | 崩溃也留痕 |
 | 7 | `ProcessBuilder` fork，stdout+stderr 重定向到日志 | fork 失败 → `LAUNCH_FAILED` |
-| 8 | 连接 QMP socket（最长 20s）确认 | 连不上说明机器初始化失败，立即归因 |
+| 8 | 连接 QMP socket（最长 20s）+ 2.5 秒稳定窗口 | 连不上/窗口内退出说明机器初始化失败，立即归因并尝试下一档 |
 | 9 | 进入 `Running`，启动监控协程等 `waitFor()` | 退出后写 exit code + hint |
 
 第 8 步是关键设计：进程活着不代表虚拟机活着。QEMU 在 machine init 阶段 abort 时，

@@ -279,7 +279,37 @@ companion 地址默认 `127.0.0.1:8030`，可在开关下的输入框改。
 > **没有到 SpringBoard / 桌面**。旧镜像的兼容问题属于上游 restore 流程，
 > 不是 Android 移植引入的，也不是 App 参数拼错。
 
-## 抓诊断
+## APK 覆盖安装报签名不匹配
+
+现象：`adb install -r app-debug.apk` 返回
+
+```
+INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package dev.pocketvm signatures do not match newer version
+```
+
+根因（2026-11-12 的 `dev.pocketvm` 实例）：主包来自 `0bc379c` 的
+`apk-branch.yml` 分支 APK，当时工作流**还没有** `Restore sideload signing key`
+一步，Gradle 回退到 GitHub Actions runner 的默认 debug keystore
+（`CN=Android Debug`，SHA-256 `ace9861360…`）。runner 是一次性环境，这把私钥
+既不在仓库也不在本机，无法再用来签名。之后 `~/.pocketvm/pocketvm-signing.jks`
+（`CN=PocketVM Sideload`，SHA-256 `69c6c571…`）才在 13:29 创建，`8896d34`
+（13:30）才把 CI 改成从 Secret 恢复同一把 key；`dev.pocketvm.debug` 又是本机
+debug key `3b72ab67…`。三把 key 互不匹配，Android 一律拒绝覆盖。
+
+处理：旧私钥丢失时只能卸载重装；要保留 `Android/data/dev.pocketvm/files`
+里的虚拟机，先备份外部数据与 Room 配置，再卸载、安装、恢复。只是本地开发包
+签名不同，可改用 `-PpvmSideBySide=true` 生成 `dev.pocketvm.debug` 侧载包，
+不要动主包。
+
+已堵住的复发点：`apk-branch.yml` / `release.yml` 在 `SIGNING_KEY` 缺失时直接
+失败，不再回退 runner debug key；本地构建仍允许回退（新机器开箱可编），但产物
+只适合临时安装，不能覆盖已发布的 `dev.pocketvm`。核对命令：
+
+```
+apksigner verify --print-certs app-debug.apk
+```
+
+
 
 控制台 → 导出诊断包，得到 zip：`device.txt`、`qemu-probe.txt`、`config.json`、每次运行的
 `run-*.log`、`run-*.serial.log`、`run-*.watchdog.jsonl` 与 `run-*.json`（含完整 argv 与退出码）。

@@ -19,7 +19,11 @@ flowchart TD
     end
 
     subgraph Runtime["运行时层"]
-        C["VmSession — 唯一的进程所有者"]
+        C["VmSession — 进程所有者 / 预检 / 生命周期"]
+        C1["QemuLaunchLadder — 降级阶梯 + QMP 健康窗口"]
+        C2["SerialRescueWatcher — 串口监听 / UEFI Shell 救援"]
+        C3["LiveSnapshotController — savevm / loadvm"]
+        C4["VmWatchdogController — 运行期采样"]
         D["QemuCommandBuilder"]
         E["QmpClient — Unix Socket"]
         F["QemuEnvironment — 探测 .so"]
@@ -39,6 +43,8 @@ flowchart TD
     end
 
     A --> B --> C
+    C --> C1 & C2 & C3 & C4
+    C1 --> D & E
     C --> D & E & F & G
     C --> H & I & J & K
     C -->|"fork + exec"| L & M
@@ -91,7 +97,7 @@ android/app/src/main/java/dev/pocketvm/
 ├── core/config/       ConfigValidator, VmConfigStore
 ├── data/              Room (VmDatabase, VmConfigDao), DataStore, Repository
 ├── di/                Hilt AppModule
-├── runtime/           QEMU 探测/参数构建/QMP/进程监督/性能调度/热管理
+├── runtime/           QEMU 探测/参数构建/QMP/进程监督/性能调度/热管理；启动阶梯、串口救援、快照、看门狗各自独立组件
 ├── storage/           磁盘置备/固件/ISO/快照/VM 复制/Apple 资产
 ├── diagnostics/       日志/manifest/诊断包/看门狗/性能仪表/启动报表
 ├── tpm/               软件 TPM 进程管理
@@ -149,10 +155,10 @@ sequenceDiagram
 
 ## 测试
 
-- **307 个纯 JVM 单测**（45 个测试文件），无 Robolectric / `androidTest`
+- **386 个纯 JVM 单测**（45 个测试套件；6 个依赖宿主机 `qemu-img` / `qemu-io` 的用例按 `assumeTrue` 跳过），无 Robolectric / `androidTest`
 - CI：GitHub Actions（JDK 17 + Android SDK 37）
 - 本机自检：`scripts/verify.sh`（架构/测试/APK 结构）
-- ⚠️ Windows 本机无法跑 JVM 单测（classpath 超 32K 字符限制）
+- Windows 本机可直接运行 `.\gradlew.bat :app:testDebugUnitTest`：`gradlew.bat` 清理 PATH 未闭合双引号，`Test` 任务用 Manifest Pathing Jar 规避 32K 命令行限制
 
 ---
 
@@ -173,7 +179,7 @@ cd android
 |------|------|------|
 | **P0** | 0.1–0.10.36 | ✅ 完成 — 执行环境与启动链 |
 | **P1** | 0.11.0 | ✅ 已发布 — Win11 安装到桌面 + Android 17 + 官方技术栈迁移 |
-| **P2** | 0.12+（待定） | 🔜 Android GSI 启动（真机复验） |
+| **P2** | 0.12+（待定） | 🔜 Android GSI 启动（PC QEMU 实验；未到 `boot_completed`） |
 | **P3** | 待定 | 📋 多 VM 互联与网络实验室 |
 | **P4** | 待定 | 📋 KVM 硬件加速接入 |
 | **P5** | 1.0 | 📋 完整移动虚拟机管理器 |
