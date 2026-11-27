@@ -98,7 +98,19 @@ object LogCleanup {
             .filter { nowMs - it.lastModifiedMs > STALE_TEMP_HOURS * HOUR_MS }
 
     /** 真实跑一次：扫各台 VM 的 logs 目录与导入目录，按 plan 删。 */
-    fun run(layout: VmStorageLayout, nowMs: Long = System.currentTimeMillis()): Report {
+    fun run(layout: VmStorageLayout, nowMs: Long = System.currentTimeMillis()): Report =
+        run(layout.vmsDir, layout.imagesDir, layout.firmwareDir, nowMs)
+
+    /**
+     * 与 [run] 相同，但直接接收三个目录。生产由上面的 layout 重载调用；
+     * 纯 JVM 测试用临时目录调用，不需要 Android Context。
+     */
+    fun run(
+        vmsDir: File,
+        imagesDir: File,
+        firmwareDir: File,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Report {
         var deletedFiles = 0
         var freedBytes = 0L
         var deletedRunSets = 0
@@ -121,7 +133,7 @@ object LogCleanup {
                 ?: emptyList()
 
         // 1. 各台 VM 的运行日志（整组删）与日志目录里的 *.tmp。
-        layout.vmsDir.listFiles()?.filter { it.isDirectory }?.forEach { vmDir ->
+        vmsDir.listFiles()?.filter { it.isDirectory }?.forEach { vmDir ->
             val logDir = File(vmDir, "logs")
             val files = infos(logDir)
             val doomedSets = planRunSets(groupRunSets(files), nowMs)
@@ -133,13 +145,13 @@ object LogCleanup {
             }
         }
         // 2. 导入目录里的 *.part（ISO/固件导入中断留下的）。
-        listOf(layout.imagesDir, layout.firmwareDir).forEach { dir ->
+        listOf(imagesDir, firmwareDir).forEach { dir ->
             planTempFiles(infos(dir), nowMs).forEach { info ->
                 if (delete(File(dir, info.name))) deletedTempFiles++
             }
         }
         // 3. 各台 VM 目录顶层的 *.part（Android 磁盘镜像导入中断留下的 disk.qcow2.part）。
-        layout.vmsDir.listFiles()?.filter { it.isDirectory }?.forEach { vmDir ->
+        vmsDir.listFiles()?.filter { it.isDirectory }?.forEach { vmDir ->
             planTempFiles(infos(vmDir), nowMs).forEach { info ->
                 if (delete(File(vmDir, info.name))) deletedTempFiles++
             }

@@ -2,14 +2,11 @@ package dev.pocketvm.runtime
 
 import android.app.ActivityManager
 import android.content.Context
-import android.net.LocalSocket
-import android.net.LocalSocketAddress
 import android.os.Build
 import android.os.PowerManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.pocketvm.core.config.ConfigValidator
 import dev.pocketvm.core.config.ValidationInput
-import dev.pocketvm.core.config.ValidationReport
 import dev.pocketvm.core.model.BootStage
 import dev.pocketvm.core.model.CdTransport
 import dev.pocketvm.core.model.LaunchProfile
@@ -64,41 +61,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
-
-/**
- * What Windows Setup prints before a CD boot, and the last moment the app can
- * still answer it: the loader gives up after ~5 s and falls through to the next
- * boot option. Matched against the serial stream, which may split it mid-word.
- */
-private const val CD_BOOT_PROMPT = "Press any key to boot from CD"
-
-sealed interface LaunchOutcome {
-    /**
-     * [profile] is the one that actually worked; [failed] lists earlier attempts
-     * in the fallback ladder, so the UI can say "标准模式失败，已用兼容模式启动".
-     */
-    data class Started(
-        val profile: LaunchProfile = LaunchProfile.STANDARD,
-        val failed: List<String> = emptyList(),
-        /** Port actually used; differs from the config when the preferred one was busy. */
-        val vncPort: Int = 5900,
-        /** Final CD bus used after any AUTO downgrade, so the caller can persist it. */
-        val cdTransport: CdTransport = CdTransport.AUTO,
-        /**
-         * True when the winning attempt was not the first ladder rung — i.e. the
-         * acceleration profile actually changed. Without this the notice cannot
-         * tell "fell back to 兼容" from "same profile, only the CD bus moved",
-         * and the latter rendered as the nonsensical "标准 → 标准".
-         */
-        val profileChanged: Boolean = false,
-    ) : LaunchOutcome
-    data class Rejected(val report: ValidationReport) : LaunchOutcome
-    data class Failed(val message: String, val hint: String? = null, val cdTransport: CdTransport = CdTransport.AUTO) : LaunchOutcome
-}
 
 /**
  * Owns exactly one QEMU process.
@@ -128,6 +93,8 @@ class VmSession @Inject constructor(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
+    private val serialWatcher = SerialRescueWatcher(scope) { publishStage(it) }
+    private val liveSnapshots = LiveSnapshotController { qmp }
 
     /** 只保护「进程/QMP 字段的赋值与清理」这一小段，不参与启动/停止的长时间锁。 */
     private val stateLock = Any()
@@ -153,13 +120,26 @@ class VmSession @Inject constructor(
     private val _diagEvents = MutableStateFlow<List<DiagEvent>>(emptyList())
     val diagEvents: StateFlow<List<DiagEvent>> = _diagEvents.asStateFlow()
 
+    private val watchdog = VmWatchdogController(
+        scope = scope,
+        layout = layout,
+        metricsProvider = { _metrics.value },
+        perfStateProvider = { perfScheduler?.state?.value },
+        stopRequestedProvider = { stopRequested },
+        onSample = { snapshot, fresh ->
+            _diag.value = snapshot
+            if (fresh.isNotEmpty()) {
+                // 新→旧，最多 20 条：新事件插到队首，旧事件自然淘汰。
+                _diagEvents.update { (fresh + it).take(DIAG_EVENT_LIMIT) }
+            }
+        },
+    )
+
     @Volatile
     private var qemuProcess: Process? = null
     private var monitorJob: Job? = null
-    private var serialWatcherJob: Job? = null
     private var healthJob: Job? = null
     private var metricsJob: Job? = null
-    private var watchdogJob: Job? = null
     /** 运行期性能调度器（绑核 + 温控降档）；与看门狗同生同死。 */
     private var perfScheduler: VmPerformanceScheduler? = null
 
@@ -170,23 +150,12 @@ class VmSession @Inject constructor(
      */
     private var tpmSession: SoftwareTpmSession? = null
 
-    /** 串口交互控制台的输出流；由 serial watcher 持有，断开时清空。 */
-    @Volatile
-    private var serialOut: java.io.OutputStream? = null
-
     /** Last CPU-tick sample; the only way to tell "running" from "wedged". */
     private var lastHealth: ProcessHealth.Sample? = null
 
     /** Set when a health sample showed a live process burning no CPU. */
     @Volatile
     private var sawStall = false
-
-    /**
-     * True while the serial console is attached. The QMP keypress fallback below
-     * consults it: two independent sources answering the same boot prompt is how
-     * stray Enter keystrokes end up inside the booted installer.
-     */
-    private val serialWatcherLive = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
      * Latest stage reported to the console. Monotonic on purpose — a burst of
@@ -555,412 +524,127 @@ class VmSession @Inject constructor(
             null
         }
 
-        // Fallback ladder: 标准 → 兼容 → 最小 (or a single profile when the user
-        // pinned one). Each attempt gets its own log and manifest, so a failed
-        // profile does not erase the evidence of why it failed.
-        val ladder = LaunchProfile.ladder(config.launchMode)
-        val failedAttempts = mutableListOf<String>()
-        var lastHint: String? = null
-        var representativeDetail: String? = null
-        var bootImageDropped = false
-        var configFatal = false
-        // CD transport is a boot-or-not decision (see CdTransport), so it gets its
-        // own fallback rung: AUTO starts on USB and drops to virtio-scsi if the
-        // USB stack kills QEMU.
-        var cdTransport = when {
-            config.usbDisabled -> CdTransport.VIRTIO_SCSI
-            config.cdTransport == CdTransport.AUTO -> CdTransport.USB
-            else -> config.cdTransport
-        }
-        var cdTransportDowngraded = false
-        // The CD downgrade keeps USB input. Measured on the Xiaomi 14 Pro
-        // (2026-10-25): with the CD moved to virtio-scsi + AHCI, usb-kbd on xHCI
-        // still moved GRUB's highlight over RFB and QEMU survived the guest's USB
-        // enumeration, while virtio-keyboard-pci dropped every key. Only when the
-        // same profile dies again with USB input attached is the input bus worth
-        // dropping. usbDisabled 从一开始就不带任何 USB 设备。
-        var usbInput = config.usbInput && !config.usbDisabled
-        var usbInputDowngraded = false
-
-        var index = 0
-        while (index < ladder.size) {
-            val profile = ladder[index]
-            _state.value = VmRuntimeState.Preparing(
-                config.id,
-                when {
-                    bootImageDropped -> "重试${profile.label}（不带引导镜像）"
-                    index == 0 -> "启动 QEMU（${profile.label}）"
-                    else -> "尝试${profile.label}模式"
-                },
-            )
-
-            val runId = UUID.randomUUID().toString().take(8)
-            val logFile = layout.logFile(config.id, runId).also { it.parentFile?.mkdirs() }
-            socket.delete()
-            layout.serialSocket(config.id).delete()
-            currentLog = logFile
-            // Serial is only useful when a CD is actually attached — the no-media
-            // rung has nothing for the shell recovery to boot. 0.9.2 computed this
-            // path once, before the ladder, and ignored dropMedia.
-            val attemptSerial = serialSocketPath?.takeUnless { profile.dropMedia }
-
-            val argv = commandBuilder.build(
-                LaunchRequest(
-                    executable = binary.file.absolutePath,
-                    firmware = firmware,
-                    diskPath = diskReady.file.absolutePath,
-                    diskFormat = diskReady.format,
-                    isoPath = iso?.absolutePath,
-                    driverIsoPath = config.driverIsoPath,
-                    portForwards = config.portForwards,
-                    cpuCores = config.cpuCores,
-                    memoryMb = config.memoryMb,
-                    vncPort = effectivePort,
-                    vncBindAddress = if (config.vncAccess == VncAccess.LAN) "0.0.0.0" else "127.0.0.1",
-                    vncPasswordProtected = !config.vncPassword.isNullOrBlank(),
-                    qmpSocketPath = socket.absolutePath,
-                    bootFromCd = config.bootFromCd,
-                    vmName = config.name,
-                    storageController = config.storageController,
-                    cdTransport = cdTransport,
-                    usbInput = usbInput,
-                    usbDisabled = config.usbDisabled,
-                    displayDevice = config.displayDevice,
-                    cpuModel = config.cpuModel,
-                    rng = config.rng,
-                    profile = profile,
-                    bootImagePath = bootImage?.absolutePath,
-                    // A missing option ROM must not block the VM itself.
-                    enableNet = if (romPresent) config.enableNet else false,
-                    dataDir = dataDir,
-                    serialSocketPath = attemptSerial,
-                    extraArgs = config.extraArgs,
-                    // TPM 默认关闭（TPM_ENABLED_BY_DEFAULT）；启用时 socket 已在
-                    // 降级阶梯之前拿到，见 startLocked 开头的 TPM 段。
-                    enableTpm = TPM_ENABLED_BY_DEFAULT,
-                    tpmSocketPath = tpmSocketPath,
-                ),
-            )
-
-            // 大小核调度：TCG 的 vCPU 线程限制在性能核上（taskset），小核留给 UI。
-            // taskset 不可用、CPU 同频或频率读不到时，原样启动。
-            val affinity = CpuTopology.read()
-            val taskset = CpuTopology.tasksetPath()
-            val affinityMask = affinity.maskHex?.takeIf { taskset != null }
-            val launchArgv = if (affinityMask != null) listOf(taskset!!, affinityMask) + argv else argv
-
-            val manifest = RunManifest(
-                runId = runId,
-                vmId = config.id,
-                vmName = config.name,
-                appVersion = appVersion(),
-                startedAtEpochMs = System.currentTimeMillis(),
-                executablePath = binary.file.absolutePath,
-                executableVersion = binary.version,
-                argv = launchArgv,
-                firmwareCodePath = firmware.codePath,
-                firmwareVarsPath = firmware.varsPath,
-                diskPath = diskReady.file.absolutePath,
-                diskFormat = diskReady.format,
-                isoPath = iso?.absolutePath,
-                vncPort = effectivePort,
-                vncBindAddress = if (config.vncAccess == VncAccess.LAN) "0.0.0.0" else "127.0.0.1",
-                vncPasswordProtected = !config.vncPassword.isNullOrBlank(),
-                qmpSocketPath = socket.absolutePath,
-                logPath = logFile.absolutePath,
-                profile = profile.name,
-                attempt = index + 1,
+        val launchOutcome = QemuLaunchLadder(
+            commandBuilder = commandBuilder,
+            manifests = manifests,
+            environment = environment,
+            layout = layout,
+            appVersion = ::appVersion,
+            pidOf = ::pidOf,
+            exitCodeOf = ::exitCodeOf,
+            firstErrorLine = ::firstErrorLine,
+            signalName = ::signalName,
+        ).run(
+            QemuLaunchRequest(
+                config = config,
                 sessionId = sessionId,
-                cdTransport = cdTransport.name,
-                usbInput = usbInput,
-                serialEnabled = attemptSerial != null,
-            )
-            currentManifest = manifest
-            manifests.write(manifest)
-            AgentFeed.event(
-                "attempt.start",
-                "session" to sessionId,
-                "run" to runId,
-                "profile" to profile.name,
-                "attempt" to index + 1,
-                "bootImage" to (bootImage != null),
-                "serial" to (attemptSerial != null),
-                "media" to (iso != null && !profile.dropMedia),
-                // The full argv, because on a device the only other way to get it
-                // is reading /proc/<pid>/cmdline — and by then the process that
-                // had it is usually already gone.
-                "argv" to launchArgv.joinToString(" "),
-                "affinity" to (affinityMask ?: "off"),
-            )
-
-            fun startQemu(args: List<String>) = ProcessBuilder(args)
-                .directory(vmDir)
-                .redirectErrorStream(true)
-                .redirectOutput(logFile)
-                .apply { environment().putAll(environment.childEnvironment(layout)) }
-                .start()
-
-            val launched = try {
-                try {
-                    startQemu(launchArgv)
-                } catch (t: Throwable) {
-                    if (affinityMask == null) throw t
-                    // taskset 被 SELinux/ROM 拒绝时不能把整次启动判死，退回不绑核。
-                    AgentFeed.event("launch.affinity_failed", "error" to t.toString())
-                    startQemu(argv)
-                }
-            } catch (t: Throwable) {
-                manifests.write(
-                    manifest.copy(
-                        finishedAtEpochMs = System.currentTimeMillis(),
-                        outcome = RunManifest.Outcome.LAUNCH_FAILED,
-                        failureHint = t.message,
-                    ),
-                )
-                // QEMU 连 fork 都没起来，swtpm 也不能留着。
-                stopTpmSession()
-                // Exec failure (EACCES, ENOEXEC) will not be fixed by a smaller
-                // tb-size; stop the ladder instead of retrying it three times.
-                return@withLock fail(config.id, "无法启动 QEMU：${t.message}", t.message)
-            }
-
-            synchronized(stateLock) {
-                qemuProcess = launched
-                activeVmId = config.id
-            }
-
-            // "Process alive" is not proof of a working VM: QEMU can abort during
-            // machine init, and it also takes a moment to die. connect() gives up
-            // as soon as the child is gone instead of waiting out the timeout.
-            val client = QmpClient(socket.absolutePath)
-            val confirmed = withContext(Dispatchers.IO) {
-                client.connect(totalWaitMs = 20_000) { launched.isAlive }
-            }
-            // QMP 握手成功是控制面可用的最早证据；失败 attempt 也要留下这个时刻。
-            val qmpConfirmedAt = if (confirmed) System.currentTimeMillis() else null
-            // The QMP greeting is sent while chardevs initialise, *before* machine
-            // init finishes. A bad device or pflash image can therefore survive
-            // the handshake and die a moment later — requiring a short stability
-            // window before this profile is declared good.
-            var healthy = confirmed && launched.isAlive
-            if (healthy) {
-                healthy = withContext(Dispatchers.IO) {
-                    !launched.waitFor(2_500, TimeUnit.MILLISECONDS) && launched.isAlive
-                }
-            }
-            AgentFeed.event(
-                "attempt.qmp",
-                "run" to runId,
-                "confirmed" to confirmed,
-                "alive" to launched.isAlive,
-                "healthy" to healthy,
-            )
-            if (healthy) {
-                // Arm the password before announcing "running": with password=on
-                // and no key set every client is rejected, so the window must be
-                // as short as possible and is never observable by the UI.
-                val passwordOk = config.vncPassword?.takeIf { it.isNotBlank() }?.let { password ->
-                    withContext(Dispatchers.IO) { client.setVncPassword(password) }
-                } ?: true
-                if (!passwordOk) {
-                    AgentFeed.event("vnc.password_failed", "run" to runId)
-                    notes += "VNC 密码设置失败：RFB 客户端会被拒绝，请改回「仅本机」并检查 QMP"
+                vmDir = vmDir,
+                binary = binary,
+                firmware = firmware,
+                disk = diskReady,
+                iso = iso,
+                dataDir = dataDir,
+                romPresent = romPresent,
+                vncPort = effectivePort,
+                socket = socket,
+                serialSocketPath = serialSocketPath,
+                tpmSocketPath = tpmSocketPath,
+                enableTpm = TPM_ENABLED_BY_DEFAULT,
+                bootImage = bootImage,
+                notes = notes,
+            ),
+            object : QemuLaunchHooks {
+                override fun preparing(label: String) {
+                    _state.value = VmRuntimeState.Preparing(config.id, label)
                 }
 
-                qmp = client
-                val runningAt = System.currentTimeMillis()
-                val runningManifest = manifest.copy(
-                    outcome = RunManifest.Outcome.RUNNING,
-                    qmpConfirmedAtEpochMs = qmpConfirmedAt,
-                    runningAtEpochMs = runningAt,
-                )
-                manifests.write(runningManifest)
-                _state.value = VmRuntimeState.Running(
-                    vmId = config.id,
-                    pid = pidOf(launched),
-                    startedAtEpochMs = runningAt,
-                    vncPort = effectivePort,
-                    logPath = logFile.absolutePath,
-                )
-                AgentFeed.event(
-                    "attempt.running",
-                    "run" to runId,
-                    "profile" to profile.name,
-                    "pid" to pidOf(launched),
-                    "vncPort" to effectivePort,
-                    "log" to logFile.absolutePath,
-                )
-                monitorJob = scope.launch { awaitExit(launched, runningManifest, logFile) }
-                startHealthWatch(launched)
-                startMetricsWatch(launched, client)
-                startRuntimeWatchdog(launched, client, effectivePort, config.id, runId)
-                startPerformanceScheduler(launched, client)
-                // Watch the firmware serial console for a UEFI Shell drop and
-                // recover automatically — the backup plan for devices whose edk2
-                // will not auto-boot the CD.
-                startSerialWatcher(launched, attemptSerial, layout.serialLogFile(config.id, runId), logFile)
-                if (config.bootFromCd) {
-                    // Fallback only: the serial watcher answers the same prompt
-                    // the moment it sees it, and two independent sources typing
-                    // Enter is exactly how stray keys end up inside the booted
-                    // installer. This path exists for devices whose console never
-                    // attached at all.
-                    scope.launch {
-                        delay(7_000)
-                        if (serialWatcherLive.get()) return@launch
-                        AgentFeed.event("boot.qmp_fallback", "reason" to "serial console 未接入")
-                        runCatching { client.sendKey("ret") }
-                        delay(5_000)
-                        runCatching { client.sendKey("ret") }
+                override fun currentAttempt(logFile: File, manifest: RunManifest) {
+                    currentLog = logFile
+                    currentManifest = manifest
+                }
+
+                override fun processStarted(process: Process) {
+                    synchronized(stateLock) {
+                        qemuProcess = process
+                        activeVmId = config.id
                     }
                 }
-                if (bootImage != null) {
-                    notes += "已用提取的引导镜像启动，固件不依赖 ISO9660"
+
+                override fun healthy(attempt: HealthyAttempt) {
+                    qmp = attempt.client
+                    _state.value = VmRuntimeState.Running(
+                        vmId = config.id,
+                        pid = pidOf(attempt.process),
+                        startedAtEpochMs = attempt.startedAtEpochMs,
+                        vncPort = attempt.vncPort,
+                        logPath = attempt.logFile.absolutePath,
+                    )
+                    AgentFeed.event(
+                        "attempt.running",
+                        "run" to attempt.runId,
+                        "profile" to attempt.profile.name,
+                        "pid" to pidOf(attempt.process),
+                        "vncPort" to attempt.vncPort,
+                        "log" to attempt.logFile.absolutePath,
+                    )
+                    monitorJob = scope.launch { awaitExit(attempt.process, attempt.manifest, attempt.logFile) }
+                    startHealthWatch(attempt.process)
+                    startMetricsWatch(attempt.process, attempt.client)
+                    watchdog.start(
+                        attempt.process,
+                        attempt.client,
+                        attempt.vncPort,
+                        config.id,
+                        attempt.runId,
+                        pidOf(attempt.process),
+                    )
+                    startPerformanceScheduler(attempt.process, attempt.client)
+                    serialWatcher.start(
+                        attempt.process,
+                        attempt.serialSocketPath,
+                        layout.serialLogFile(config.id, attempt.runId),
+                        attempt.logFile,
+                    )
+                    if (config.bootFromCd) {
+                        scope.launch {
+                            delay(7_000)
+                            if (serialWatcher.isLive()) return@launch
+                            AgentFeed.event("boot.qmp_fallback", "reason" to "serial console 未接入")
+                            runCatching { attempt.client.sendKey("ret") }
+                            delay(5_000)
+                            runCatching { attempt.client.sendKey("ret") }
+                        }
+                    }
+                    preflightNote = attempt.notes.takeIf { it.isNotEmpty() }?.joinToString("；")
                 }
-                preflightNote = notes.takeIf { it.isNotEmpty() }?.joinToString("；")
-                return@withLock LaunchOutcome.Started(
-                    profile, failedAttempts.toList(), effectivePort,
-                    cdTransport = cdTransport, profileChanged = index > 0,
-                )
-            }
 
-            // This profile failed. Keep the log, clean up, try the next one.
-            val code = exitCodeOf(launched)
-            runCatching { launched.destroyForcibly() }
-            runCatching { serialWatcherJob?.cancel() }
-            runCatching { healthJob?.cancel() }
-            runCatching { metricsJob?.cancel() }
-            runCatching { watchdogJob?.cancel() }
-            stopPerformanceScheduler()
-            qemuProcess = null
-            activeVmId = null
-            client.close()
-            socket.delete()
-            val logText = LogTail.read(logFile, maxBytes = 16 * 1024, maxLines = 200)
-            val hint = FailureHints.fromLog(logText, code)
-            // The single most useful thing in the whole failure path: QEMU's own
-            // first error line ("-drive ...: Could not open ..." / "Failed to
-            // bind ..."). Without it every diagnosis is guesswork.
-            val detail = firstErrorLine(logText)
-            manifests.write(
-                manifest.copy(
-                    finishedAtEpochMs = System.currentTimeMillis(),
-                    exitCode = code,
-                    outcome = RunManifest.Outcome.LAUNCH_FAILED,
-                    failureHint = hint,
-                    logExcerpt = detail,
-                    qmpConfirmedAtEpochMs = qmpConfirmedAt,
-                ),
-            )
-            AgentFeed.event(
-                "attempt.failed",
-                "run" to runId,
-                "profile" to profile.name,
-                "attempt" to index + 1,
-                "exitCode" to code,
-                "signal" to signalName(code),
-                // 0 means QEMU was killed before writing a single byte, which is
-                // exactly why FailureHints finds nothing and failureHint stays
-                // null in the manifest.
-                "logBytes" to logFile.length(),
-                "hint" to hint,
-                "detail" to detail,
-            )
-            lastHint = hint
-            if (detail != null) representativeDetail = detail
-            failedAttempts += buildString {
-                append(profile.label).append(" exit=").append(code)
-                signalName(code)?.let { append("/").append(it) }
-                if (bootImage != null) append("（带引导镜像）")
-            }
+                override fun attemptFailed(process: Process, client: QmpClient) {
+                    serialWatcher.stop()
+                    healthJob?.cancel()
+                    metricsJob?.cancel()
+                    watchdog.stop()
+                    stopPerformanceScheduler()
+                    synchronized(stateLock) {
+                        if (qemuProcess === process) qemuProcess = null
+                        if (activeVmId == config.id) activeVmId = null
+                    }
+                    client.close()
+                    socket.delete()
+                }
 
-            // A rejection from the command line — or from a path every profile shares —
-            // reads identically under 标准/兼容/最小, so the rest of the ladder would
-            // only repeat it. One device run turned a single VNC-password rejection
-            // into five identical attempts whose summary named none of them.
-            if (FailureHints.isConfigFatal(logText)) {
-                configFatal = true
-                AgentFeed.event(
-                    "ladder.aborted",
-                    "run" to runId,
-                    "profile" to profile.name,
-                    "detail" to detail,
-                )
-                break
-            }
+                override fun ladderFailed(summary: String, hint: String?, cdTransport: CdTransport) {
+                    _state.value = VmRuntimeState.Failed(config.id, summary, hint)
+                }
 
-            // Boot image attached and the attempt still died: drop that variable
-            // and retry the *same* profile before spending the rest of the ladder.
-            // exit >= 128 means the process was killed by a signal (132 = SIGILL,
-            // 139 = SIGSEGV) - a configuration-independent crash that no smaller
-            // tb-size will fix.
-            if (bootImage != null) {
-                bootImage = null
-                bootImageDropped = true
-                notes += "引导镜像挂载失败（exit=$code），本次改为从光盘引导"
-                continue
-            }
-
-            // The CD sat on USB and QEMU was killed by a signal: that is the
-            // SIGILL the USB mass-storage chain produces on some devices (e.g.
-            // Snapdragon 8 Gen3). Retry the same profile with the CD on
-            // virtio-scsi + AHCI and leave USB input alone — keyboard/tablet are
-            // a separate device stack and measured working with this CD, unlike
-            // virtio input.
-            if (cdTransport == CdTransport.USB && code >= 128) {
-                cdTransport = CdTransport.VIRTIO_SCSI
-                cdTransportDowngraded = true
-                notes += "USB 光驱导致 QEMU 崩溃（exit=$code），本次改为 virtio-scsi + AHCI，输入保持 USB"
-                continue
-            }
-            // Same profile died again with the USB keyboard/tablet attached: the
-            // input bus is now the remaining suspect. Retry once on virtio.
-            if (usbInput && code >= 128) {
-                usbInput = false
-                usbInputDowngraded = true
-                notes += "USB 输入导致 QEMU 崩溃（exit=$code），本次输入改为 virtio"
-                continue
-            }
-            index += 1
-        }
-
-        // One representative line beats four identical paragraphs: the ladder is
-        // only useful if the reader can see *why* every rung failed.
-        val summary = buildString {
-            if (failedAttempts.size == 1) {
-                append("启动失败（").append(failedAttempts.first()).append("）")
-            } else {
-                append("所有启动模式都失败（").append(failedAttempts.joinToString(" / ")).append("）")
-            }
-            append("\nQEMU：").append(representativeDetail ?: "没有任何输出")
-            if (configFatal) {
-                append("\n（QEMU 拒绝的是启动参数，与加速档位无关，已跳过其余档位）")
-            }
-            if (bootImageDropped) {
-                append("\n（引导镜像已挂载时 QEMU 直接崩溃，本次已回退为光盘引导）")
-            }
-            if (cdTransportDowngraded) {
-                append("\n（USB 光驱导致 QEMU 崩溃，已改为 virtio-scsi + AHCI，键鼠仍走 USB。" +
-                    "WinPE 缺 vioscsi 驱动，读不到 virtio-scsi 上的 install.wim——" +
-                    "请挂一张含 VirtIO 驱动的 AHCI 驱动盘（在 WinPE 里加载 vioscsi 后再装），" +
-                    "或改用已注入 vioscsi 的 Windows 镜像）")
-            }
-            if (usbInputDowngraded) {
-                append("\n（USB 键鼠也导致 QEMU 崩溃，本次输入改为 virtio；" +
-                    "若键盘无响应，请在编辑页把输入设备改回 USB）")
-            }
-        }
-        AgentFeed.event(
-            "session.failed",
-            "vm" to config.id,
-            "attempts" to failedAttempts,
-            "detail" to representativeDetail,
-            "hint" to lastHint,
+                override fun fail(message: String, hint: String?): LaunchOutcome =
+                    this@VmSession.fail(config.id, message, hint)
+            },
         )
-        _state.value = VmRuntimeState.Failed(config.id, summary, lastHint ?: representativeDetail)
-        // 阶梯全败：QEMU 没跑起来，swtpm 也不能留着。
-        stopTpmSession()
-        return@withLock LaunchOutcome.Failed(summary, lastHint ?: representativeDetail, cdTransport = cdTransport)
+        if (launchOutcome !is LaunchOutcome.Started) {
+            // 阶梯全败或 exec 失败：QEMU 没跑起来，swtpm 不能留着。
+            stopTpmSession()
+        }
+        return@withLock launchOutcome
     }
 
     /**
@@ -986,7 +670,7 @@ class VmSession @Inject constructor(
             stopRequested = true
             // 关机过程中 VNC/QMP 会按预期有序失联，不是停摆；先停看门狗再发
             // powerdown，避免把用户停止记成一个异常窗口。
-            runCatching { watchdogJob?.cancel() }
+            runCatching { watchdog.stop() }
             stopPerformanceScheduler()
             _state.value = VmRuntimeState.Stopping(vmId)
             val client = qmp
@@ -1054,53 +738,13 @@ class VmSession @Inject constructor(
         return serialTail.read(file, maxLines)
     }
 
-    /**
-     * 运行中快照：用 QMP 的 HMP `savevm` 把内存 + 设备状态写进 qcow2 内部快照。
-     *
-     * 覆盖范围只有 qcow2 盘和内存，**不含** UEFI 变量（pflash 不在快照里）和 TPM
-     * 状态——恢复后这两项保持恢复那一刻的值。要连变量一起回滚，只能用停止态快照
-     * （[dev.pocketvm.storage.SnapshotManager.create]）。
-     *
-     * `savevm` 是同步 HMP 命令，12 GB 的盘在 TCG 手机上可能几十秒，所以超时给得很宽。
-     */
-    suspend fun saveVmState(tag: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val client = qmp ?: error("QMP 未连接，无法创建运行时快照")
-            val response = client.execute(
-                "human-monitor-command",
-                mapOf("command-line" to "savevm $tag"),
-                timeoutMs = LIVE_SNAPSHOT_TIMEOUT_MS,
-            ) ?: error("savevm 没有返回结果（QMP 超时或连接已断开）")
-            val qmpError = response.optJSONObject("error")?.optString("desc")
-                ?.takeIf { it.isNotBlank() }
-                ?: if (response.has("error")) response.get("error").toString() else null
-            liveSnapshotError(qmpError, response.optString("return"))?.let { error(it) }
-            Unit
-        }
-    }
+    /** 运行中快照：委托给 [LiveSnapshotController]（qcow2 内部快照，不含 UEFI 变量 / TPM）。 */
+    suspend fun saveVmState(tag: String): Result<Unit> = liveSnapshots.save(tag)
 
     /**
-     * 回到运行中快照：HMP `loadvm` 之后 VM 处于暂停态，再补一条 `cont` 让它继续跑。
-     *
-     * 失败时也尝试 `cont`——不然用户会看到一个「明明在跑却不动」的虚拟机。
+     * 回到运行中快照：HMP `loadvm` 之后 VM 处于暂停态，控制器会补一条 `cont` 让它继续跑。
      */
-    suspend fun loadVmState(tag: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val client = qmp ?: error("QMP 未连接，无法恢复运行时快照")
-            withGuestResume({ client.execute("cont", null, timeoutMs = 5_000) }) {
-                val response = client.execute(
-                    "human-monitor-command",
-                    mapOf("command-line" to "loadvm $tag"),
-                    timeoutMs = LIVE_SNAPSHOT_TIMEOUT_MS,
-                ) ?: error("loadvm 没有返回结果（QMP 超时或连接已断开）")
-                val qmpError = response.optJSONObject("error")?.optString("desc")
-                    ?.takeIf { it.isNotBlank() }
-                    ?: if (response.has("error")) response.get("error").toString() else null
-                liveSnapshotError(qmpError, response.optString("return"))?.let { error(it) }
-                Unit
-            }
-        }
-    }
+    suspend fun loadVmState(tag: String): Result<Unit> = liveSnapshots.load(tag)
 
     /**
      * Publishes [stage] to the UI, never moving backwards.
@@ -1118,208 +762,14 @@ class VmSession @Inject constructor(
         AgentFeed.event("boot.stage", "stage" to stage.name, "label" to stage.label)
     }
 
-    /**
-     * Watches the firmware serial console and auto-recovers from a UEFI Shell drop.
-     *
-     * On some Snapdragon devices edk2 lands in the UEFI Shell instead of booting
-     * the CD. Rather than make the user hunt-and-peck [bootFromShell] on a phone
-     * keyboard, we detect `Shell>` on the serial line and type the EFI boot
-     * command ourselves — trying each filesystem the firmware is likely to have
-     * mounted the CD or the extracted boot image on. Every byte is also written to
-     * [serialLog] (always), so a still-failing launch ships a readable trace in
-     * the diagnostics zip.
-     *
-     * The serial chardev is a Unix socket QEMU opens as a server; we connect as a
-     * client and read raw bytes. Carriage returns are the shell's Enter key, so
-     * `fs0:\EFI\BOOT\BOOTAA64.EFI\r` is exactly what a person would type.
-     */
-    private fun startSerialWatcher(
-        process: Process,
-        socketPath: String?,
-        serialLog: File?,
-        qemuLog: File?,
-    ) {
-        serialWatcherJob?.cancel()
-        val path = socketPath ?: return
-        val logFile = serialLog ?: return
-        serialWatcherJob = scope.launch(Dispatchers.IO) {
-            // The chardev may not be open the instant QMP reports ready: retry.
-            val socket = runCatching {
-                var s: LocalSocket? = null
-                for (attempt in 0 until 20) {
-                    if (!process.isAlive) return@runCatching null
-                    s = try {
-                        LocalSocket().apply {
-                            connect(LocalSocketAddress(path, LocalSocketAddress.Namespace.FILESYSTEM))
-                        }
-                    } catch (t: Throwable) {
-                        delay(500)
-                        null
-                    }
-                    if (s != null) break
-                }
-                s
-            }.getOrNull() ?: return@launch
-
-            val input = socket.inputStream
-            val output = socket.outputStream
-            serialOut = output
-            serialWatcherLive.set(true)
-            AgentFeed.event("serial.connected", "path" to path)
-            runCatching { socket.soTimeout = 1500 }
-            val log = runCatching {
-                logFile.bufferedWriter().also {
-                    it.write("=== PocketVM serial console capture ===\n")
-                    it.flush()
-                }
-            }.getOrNull()
-            val serial = StringBuilder(8192)
-            // Measured on the Xiaomi 14 Pro: this QEMU_EFI.fd has no AHCI driver,
-            // so the install CD on ich9-ahci is invisible to the firmware and
-            // `fs0:\EFI\BOOT\BOOTAA64.EFI` reports "not recognized". What the
-            // Shell does offer is the extracted El Torito boot image on
-            // virtio-blk, and that loader still needs the CD. The candidates stay
-            // as a last resort for devices that do mount a filesystem here.
-            val candidates = listOf("fs0", "fs1", "fs2", "fs3")
-            // 0 = nothing typed yet, 1 = `map` sent, n>1 = candidate n-2 sent.
-            var shellStep = 0
-            var bootPromptSeen = false
-            var bootMenuSeen = false
-            var lastCommandAt = 0L
-            var lastCdKeyAt = 0L
-            var totalBytes = 0L
-            val bytes = ByteArray(256)
-            var consecutiveReadFailures = 0
-            try {
-                while (process.isAlive) {
-                    // Anything thrown by this read means only "no data yet".
-                    // LocalSocket reports a read timeout as IOException("Try
-                    // again") (EAGAIN), not as SocketTimeoutException, so catching
-                    // only SocketTimeoutException let it escape the coroutine and
-                    // killed the whole app. Bounded, so a permanently broken
-                    // socket cannot spin here forever.
-                    val n = try {
-                        input.read(bytes)
-                    } catch (t: Throwable) {
-                        if (++consecutiveReadFailures > 200) break
-                        delay(50)
-                        continue
-                    }
-                    consecutiveReadFailures = 0
-                    if (n < 0) break
-                    val chunk = String(bytes, 0, n, Charsets.US_ASCII)
-                    val firstBytes = totalBytes == 0L
-                    totalBytes += n
-                    serial.append(chunk)
-                    log?.write(chunk)
-                    log?.flush()
-                    // Keep only the recent tail; "Shell>" survives well within it.
-                    if (serial.length > 8192) serial.delete(0, serial.length - 8192)
-                    // Anything at all on the console means firmware is executing,
-                    // which is strictly more than "QEMU is up".
-                    if (firstBytes) publishStage(BootStage.LOADING)
-
-                    val now = System.currentTimeMillis()
-
-                    // Windows 安装盘从 CD 引导前会先问 "Press any key to boot from
-                    // CD or DVD"，5 秒内没人按键就放弃、回落下一个启动项 —— 手机上
-                    // 用户根本来不及切到 VNC 去按，于是永远停在 UEFI Shell。串口输入
-                    // 是能到达 ConIn 的（我们在 Shell 里打的命令确实被执行了），所以
-                    // 这里替他回车。冷却 3 秒：一次提示只按一次，多按的键会漏进后面
-                    // 已经接管控制台的客户机。
-                    if (!bootPromptSeen && serial.contains(CD_BOOT_PROMPT) && now - lastCdKeyAt > 3_000) {
-                        lastCdKeyAt = now
-                        bootPromptSeen = true
-                        publishStage(BootStage.BOOT_PROMPT)
-                        AgentFeed.event("serial.boot_prompt", "path" to path, "bytes" to totalBytes)
-                        sendSerial(output, "\r")
-                        qemuLog?.let { appendLogMarker(it, "客户机等待“按任意键从 CD 启动”，已自动回车") }
-                    }
-
-                    // 固件找不到可启动项时会停在 "Please select boot device:" 菜单，
-                    // 默认高亮第一项（CD-ROM）。手机上既没有方向键也很难切回 VNC，
-                    // 这里替用户回车一次；菜单文本同样会镜像到串口。
-                    if (!bootMenuSeen && serial.contains("Please select boot device") &&
-                        now - lastCommandAt > 2_500
-                    ) {
-                        bootMenuSeen = true
-                        lastCommandAt = now
-                        publishStage(BootStage.BOOT_PROMPT)
-                        AgentFeed.event("serial.boot_menu", "path" to path)
-                        sendSerial(output, "\r")
-                    }
-
-                    // 兜底：固件没选中启动项、掉进 UEFI Shell 时，替用户敲一条 EFI
-                    // 引导命令。一次只发一条，并等上一条的结论（Shell 报错也要几秒），
-                    // 否则盲打出来的字符会掺进下一阶段的客户机 —— 实测就是这样把
-                    // BOOTAA64.EFI 打成了 BOOTA.EFI。
-                    if (!bootPromptSeen && shellStep <= candidates.size &&
-                        serial.contains("Shell>") && now - lastCommandAt > 2_500
-                    ) {
-                        lastCommandAt = now
-                        if (shellStep == 0) {
-                            // List the volumes first so the diagnostics zip records
-                            // which one actually holds \EFI\BOOT\BOOTAA64.EFI.
-                            sendSerial(output, "map\r")
-                        } else {
-                            val fs = candidates[shellStep - 1]
-                            publishStage(BootStage.SHELL_RESCUE)
-                            AgentFeed.event("serial.shell", "path" to path, "typed" to fs)
-                            sendSerial(output, "$fs:\\EFI\\BOOT\\BOOTAA64.EFI\r")
-                            qemuLog?.let {
-                                appendLogMarker(it, "检测到 UEFI Shell，已自动输入 $fs:\\EFI\\BOOT\\BOOTAA64.EFI")
-                            }
-                        }
-                        shellStep++
-                    }
-                }
-            } catch (t: Throwable) {
-                // Nothing may escape this coroutine: an unhandled exception here is
-                // a FATAL EXCEPTION that takes the app down with it.
-                AgentFeed.event("serial.error", "path" to path, "error" to t.toString())
-            } finally {
-                serialOut = null
-                serialWatcherLive.set(false)
-                // 0 bytes means the guest never wrote a single character to the
-                // console — the signature of a launch that died before firmware ran.
-                AgentFeed.event(
-                    "serial.closed",
-                    "path" to path,
-                    "bytes" to totalBytes,
-                    "bootPrompt" to bootPromptSeen,
-                    "shellCommands" to shellStep,
-                )
-                runCatching { log?.close() }
-                runCatching { socket.close() }
-            }
-        }
-    }
-
     /** 串口终端是否已连上（QEMU 侧 socket 建立且 watcher 持有输出流）。 */
-    fun isSerialConnected(): Boolean = serialOut != null
+    fun isSerialConnected(): Boolean = serialWatcher.isConnected()
 
     /**
      * 控制台串口输入：直接写进客户机串口（Linux console=ttyAMA0 可用；
      * Windows 默认不消费串口，需自行开 EMS）。返回 false 表示串口未连接。
      */
-    fun serialSend(text: String): Boolean {
-        val out = serialOut ?: return false
-        return runCatching {
-            out.write(text.toByteArray(Charsets.US_ASCII))
-            out.flush()
-        }.isSuccess
-    }
-
-    /** Writes [text] to the guest's serial input as keystrokes. */
-    private fun sendSerial(out: OutputStream, text: String) = runCatching {
-        out.write(text.toByteArray(Charsets.US_ASCII))
-        out.flush()
-    }
-
-    /** Appends a one-line marker to the QEMU log so the live console shows recovery. */
-    private fun appendLogMarker(logFile: File, line: String) = runCatching {
-        File(logFile.absolutePath).appendText("[PocketVM] $line\n")
-    }
+    fun serialSend(text: String): Boolean = serialWatcher.send(text)
 
     /**
      * Periodically reports process health to the debug channel.
@@ -1467,118 +917,6 @@ class VmSession @Inject constructor(
         val session = synchronized(stateLock) { tpmSession.also { tpmSession = null } } ?: return
         runCatching { tpmManager.stop(session) }.onFailure {
             AgentFeed.event("tpm.stop_failed", "vm" to session.vmId, "error" to it.toString())
-        }
-    }
-
-    /**
-     * 运行期看门狗：每 5 秒采一拍 QMP / VNC / 串口 / 线程 CPU 分布。
-     *
-     * 只观测，不重启、不改状态、不碰 argv。真机上的停摆形态是「进程活着、
-     * 5900 仍在 LISTEN、TCP 能握手，但主循环不再 accept」——[ProcessHealth]
-     * 只看整个进程的 CPU tick，分不清「vCPU 在跑」与「主循环还活着」。这里把
-     * 四条独立信号写成 `run-<runId>.watchdog.jsonl`，随诊断包发布；异常窗口
-     * 另发 AgentFeed 事件，外部工具不需要读 zip 也能看到。
-     */
-    private fun startRuntimeWatchdog(
-        process: Process,
-        client: QmpClient,
-        vncPort: Int,
-        vmId: String,
-        runId: String,
-    ) {
-        watchdogJob?.cancel()
-        val pid = pidOf(process)
-        if (pid <= 0) return
-        watchdogJob = scope.launch(Dispatchers.IO) {
-            try {
-                // vCPU 线程号一次运行内不变，取一次即可；取不到时看门狗退化为
-                // 「只有主线程」的分布，仍然能记录控制面失联。
-                val vcpuTids = runCatching { client.cpuThreadIds() }.getOrDefault(emptyList())
-                val sampler = RuntimeWatchdogSampler(
-                    pid = pid,
-                    vcpuTids = vcpuTids,
-                    serialLog = layout.serialLogFile(vmId, runId),
-                    qmpStatus = {
-                        val started = System.nanoTime()
-                        val status = client.queryStatus(timeoutMs = WATCHDOG_QMP_TIMEOUT_MS)
-                        QmpProbe(
-                            responded = status != null,
-                            rttMs = status?.let { (System.nanoTime() - started) / 1_000_000 },
-                            status = status,
-                            error = if (status == null) {
-                                "query-status timeout after ${WATCHDOG_QMP_TIMEOUT_MS} ms"
-                            } else {
-                                null
-                            },
-                        )
-                    },
-                    vncProbe = { VncBannerProbe.probe(vncPort) },
-                )
-                RuntimeWatchdog(
-                    sampler = sampler,
-                    detector = WatchdogDetector(),
-                    log = WatchdogLog(layout.watchdogLogFile(vmId, runId)),
-                    vmId = vmId,
-                    runId = runId,
-                    pid = pid,
-                ).run(
-                    // 用户点停止后 VNC/QMP 会随关机有序失联，那不是停摆。
-                    isAlive = { process.isAlive && !stopRequested },
-                    onSample = { sample, verdict ->
-                        // 采样期间进程可能刚好退出：快照里的存活状态以此刻为准，
-                        // 避免 awaitExit 把 processAlive 置 false 后又被最后一拍覆盖。
-                        // 进程级 CPU/运行时长复用性能仪表（1 Hz），看门狗不重复采样。
-                        val metrics = _metrics.value
-                        val perf = perfScheduler?.state?.value
-                        _diag.value = DiagContract.snapshot(
-                            vmId = vmId,
-                            runId = runId,
-                            sample = sample,
-                            verdict = verdict,
-                            processAlive = process.isAlive,
-                            processUptimeMs = metrics?.uptimeMs,
-                            processCpuPercent = metrics?.cpuPercent,
-                            thermalStatusCode = perf?.thermalStatus,
-                            affinityMode = perf?.let { ThermalPolicy.modeLabel(it.mode) },
-                            affinityMaskHex = perf?.appliedMaskHex,
-                        )
-                        val fresh = DiagContract.eventsOnSample(sample, verdict)
-                        if (fresh.isNotEmpty()) {
-                            // 新→旧，最多 20 条：新事件插到队首，旧事件自然淘汰。
-                            _diagEvents.update { (fresh + it).take(DIAG_EVENT_LIMIT) }
-                        }
-                    },
-                    onWindowOpen = { verdict, sample ->
-                        AgentFeed.event(
-                            "watchdog.window_open",
-                            "run" to runId,
-                            "window" to verdict.windowId,
-                            "signals" to verdict.signals,
-                            "qmpRttMs" to sample.qmp.rttMs,
-                            "mainCpu" to sample.threads?.mainCpuPercent,
-                            "vcpuSum" to sample.threads?.vcpuSumPercent,
-                            "stallProfile" to verdict.stallProfile,
-                            // 停摆归因第一手量：主线程 D=同步 I/O，S+futex=锁；
-                            // vcpuStates 里若有 D 则是持 BQL 者卡在 FUSE。
-                            "mainState" to sample.threads?.mainState,
-                            "mainSyscall" to sample.threads?.mainSyscall,
-                            "vcpuStates" to sample.threads?.threads
-                                ?.filter { it.role == ThreadRole.VCPU }?.map { it.state },
-                        )
-                    },
-                    onWindowClose = { verdict, _ ->
-                        AgentFeed.event(
-                            "watchdog.window_close",
-                            "run" to runId,
-                            "window" to verdict.closedWindowId,
-                            "samples" to verdict.closedWindowSamples,
-                        )
-                    },
-                )
-            } catch (t: Throwable) {
-                // 与串口/健康探针同一条规矩：监控失败不能变成 FATAL EXCEPTION。
-                AgentFeed.event("watchdog.error", "pid" to pid, "error" to t.toString())
-            }
         }
     }
 
@@ -1841,7 +1179,7 @@ class VmSession @Inject constructor(
         monitorJob = scope.launch { awaitExit(launched, runningManifest, logFile) }
         startHealthWatch(launched)
         startMetricsWatch(launched, client)
-        startRuntimeWatchdog(launched, client, effectivePort, config.id, runId)
+        watchdog.start(launched, client, effectivePort, config.id, runId, pidOf(launched))
         startPerformanceScheduler(launched, client)
         return LaunchOutcome.Started(
             LaunchProfile.STANDARD,
@@ -1861,10 +1199,10 @@ class VmSession @Inject constructor(
                 false
             } else {
                 runCatching { qmp?.close() }
-                runCatching { serialWatcherJob?.cancel() }
+                runCatching { serialWatcher.stop() }
                 runCatching { healthJob?.cancel() }
                 runCatching { metricsJob?.cancel() }
-                runCatching { watchdogJob?.cancel() }
+                runCatching { watchdog.stop() }
                 stopPerformanceScheduler()
                 _metrics.value = null
                 // 保留最后一次运行的诊断快照供 Exited 展示，但要标明进程已不在。
@@ -1998,18 +1336,16 @@ class VmSession @Inject constructor(
      * "the emulator cannot start" — and the user has no way to know why.
      */
     private fun pickVncPort(preferred: Int, allInterfaces: Boolean): Int {
-        fun free(port: Int): Boolean = try {
-            val address = if (allInterfaces) null else java.net.InetAddress.getLoopbackAddress()
-            java.net.ServerSocket(port, 1, address).close()
-            true
-        } catch (t: Throwable) {
-            false
+        val isFree: (Int) -> Boolean = { port ->
+            try {
+                val address = if (allInterfaces) null else java.net.InetAddress.getLoopbackAddress()
+                java.net.ServerSocket(port, 1, address).close()
+                true
+            } catch (t: Throwable) {
+                false
+            }
         }
-
-        if (free(preferred)) return preferred
-        for (port in preferred + 1..5999) if (free(port)) return port
-        for (port in 5900 until preferred) if (free(port)) return port
-        return preferred
+        return VncPortAllocator.pick(preferred, isFree)
     }
 
     /** @return null when a unix socket can be bound at [path], else the reason. */
@@ -2134,21 +1470,7 @@ class VmSession @Inject constructor(
         /** Dashboard cadence: one second is responsive without burning a core itself. */
         const val METRICS_INTERVAL_MS = 1_000L
 
-        /**
-         * 看门狗探测 query-status 的超时上限：停摆时请求不会返回，占住
-         * QmpClient 的命令锁太久会把停止路径也拖慢。
-         */
-        const val WATCHDOG_QMP_TIMEOUT_MS = 1_500
-
         /** 诊断事件在内存里保留的条数（T6 看板默认展开上限）。 */
         const val DIAG_EVENT_LIMIT = 20
-
-        /**
-         * 运行时快照（savevm/loadvm）的超时。
-         *
-         * 这两个 HMP 命令是同步执行的，写完整个内存 + 脏页才返回；12 GB 的盘在 TCG
-         * 手机上可能几十秒到几分钟，用 QMP 默认的 3 秒必然误判失败。
-         */
-        const val LIVE_SNAPSHOT_TIMEOUT_MS = 300_000
     }
 }

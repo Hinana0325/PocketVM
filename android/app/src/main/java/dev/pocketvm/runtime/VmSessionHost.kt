@@ -39,7 +39,7 @@ class VmSessionHost @Inject constructor(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sessions = ConcurrentHashMap<String, VmSession>()
-    private val requestedMemoryMb = ConcurrentHashMap<String, Int>()
+    private val reservation = MemoryReservation { deviceMemoryMb() }
 
     private val _states = MutableStateFlow<Map<String, VmRuntimeState>>(emptyMap())
     val states: StateFlow<Map<String, VmRuntimeState>> = _states.asStateFlow()
@@ -63,7 +63,7 @@ class VmSessionHost @Inject constructor(
                         if (state !is VmRuntimeState.Running && state !is VmRuntimeState.Preparing) {
                             // 进程结束后不再占内存预算；会话对象保留（日志/诊断还要读）。
                             if (state is VmRuntimeState.Exited || state is VmRuntimeState.Failed) {
-                                requestedMemoryMb.remove(vmId)
+                                reservation.release(vmId)
                             }
                         }
                     }
@@ -116,15 +116,17 @@ class VmSessionHost @Inject constructor(
         if (isRunning(config.id)) {
             return LaunchOutcome.Failed("这台虚拟机已经在运行。")
         }
-        val runningMemory = requestedMemoryMb
-            .filterKeys { key -> isRunning(key) }
-            .values.sum().toLong()
-        SessionBudget.blockReason(deviceMemoryMb(), runningMemory, config.memoryMb)?.let {
+        reservation.reserve(config.id, config.memoryMb)?.let {
             return LaunchOutcome.Failed(it)
         }
-        requestedMemoryMb[config.id] = config.memoryMb
-        val outcome = session(config.id).start(config)
-        if (outcome !is LaunchOutcome.Started) requestedMemoryMb.remove(config.id)
+        val outcome = try {
+            session(config.id).start(config)
+        } catch (t: Throwable) {
+            // 启动半路抛错时释放预留，否则这台 VM 会永久占着预算。
+            reservation.release(config.id)
+            throw t
+        }
+        if (outcome !is LaunchOutcome.Started) reservation.release(config.id)
         return outcome
     }
 

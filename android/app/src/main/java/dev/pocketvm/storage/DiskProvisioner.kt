@@ -36,10 +36,30 @@ data class CheckResult(val outcome: CheckOutcome, val detail: String? = null)
  * preserved — the file can silently occupy the full virtual size. qcow2 stays
  * small no matter which filesystem it lands on.
  */
-class DiskProvisioner @Inject constructor(
-    private val qemu: QemuEnvironment,
-    private val layout: VmStorageLayout,
+class DiskProvisioner private constructor(
+    private val qemuImgProvider: () -> File?,
+    private val childEnvironment: () -> Map<String, String>,
 ) {
+
+    /**
+     * 生产构造：qemu-img 是否存在与子进程环境都来自真实的 QEMU 环境。
+     * 抽成 provider 是为了让纯 JVM 测试能在没有 Android Context 的情况下
+     * 覆盖「qemu-img 缺失 → Qcow2Creator 回退」这条最重要的路径。
+     */
+    @Inject
+    constructor(
+        qemu: QemuEnvironment,
+        layout: VmStorageLayout,
+    ) : this(
+        qemuImgProvider = { qemu.resolveQemuImg(layout) },
+        childEnvironment = { qemu.childEnvironment(layout) },
+    )
+
+    /** 测试专用：指定 qemu-img 路径（null 表示未打包）。 */
+    internal constructor(qemuImg: File?) : this(
+        qemuImgProvider = { qemuImg },
+        childEnvironment = { emptyMap() },
+    )
 
     fun ensure(config: VmConfig, disk: File): DiskResult {
         if (disk.isFile && disk.length() > 0) {
@@ -47,7 +67,7 @@ class DiskProvisioner @Inject constructor(
         }
 
         disk.parentFile?.mkdirs()
-        val qemuImg = qemu.resolveQemuImg(layout)
+        val qemuImg = qemuImgProvider()
         if (qemuImg != null && runQemuImg(qemuImg, disk, config.diskSizeGb) == null) {
             return DiskResult.Ready(disk, "qcow2", created = true)
         }
@@ -74,7 +94,7 @@ class DiskProvisioner @Inject constructor(
      */
     fun check(disk: File): CheckResult {
         if (!disk.isFile || disk.length() == 0L) return CheckResult(CheckOutcome.CLEAN)
-        val qemuImg = qemu.resolveQemuImg(layout)
+        val qemuImg = qemuImgProvider()
         if (qemuImg == null) {
             // No qemu-img in this build: fall back to a header/L1 structural
             // check. It cannot see leaked clusters, but it does catch images
@@ -124,7 +144,7 @@ class DiskProvisioner @Inject constructor(
         return try {
             val process = ProcessBuilder(args)
                 .redirectErrorStream(true)
-                .apply { environment().putAll(qemu.childEnvironment(layout)) }
+                .apply { environment().putAll(childEnvironment()) }
                 .start()
             val outputFuture = java.util.concurrent.CompletableFuture.supplyAsync {
                 process.inputStream.bufferedReader().use { it.readText() }
@@ -155,7 +175,7 @@ class DiskProvisioner @Inject constructor(
                 "${sizeGb}G",
             )
                 .redirectErrorStream(true)
-                .apply { environment().putAll(qemu.childEnvironment(layout)) }
+                .apply { environment().putAll(childEnvironment()) }
                 .start()
             // Drain stdout concurrently: waiting first and reading later can
             // deadlock once the pipe buffer fills, producing a bogus timeout.
