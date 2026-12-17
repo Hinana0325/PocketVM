@@ -52,6 +52,7 @@ import dev.pocketvm.navigation.CreateBasic
 import dev.pocketvm.navigation.Environment
 import dev.pocketvm.navigation.Home
 import dev.pocketvm.navigation.LastRouteStore
+import dev.pocketvm.navigation.restoreStackFor
 import dev.pocketvm.navigation.routeForKey
 import dev.pocketvm.navigation.routeKey
 import java.io.File
@@ -70,8 +71,9 @@ import kotlinx.coroutines.launch
  * 各屏自己的 BackHandler（向导弃稿确认、配置页弃稿确认）优先于它。
  *
  * 杀进程恢复：启动时从 DataStore（nav_state）读上次的路由 key，
- * 恢复到用户正在看的页面（向导步骤不持久化，恢复时一定落在列表或
- * 详情/控制台/配置/诊断页）。读到之前显示加载态，不先挂一个假首页。
+ * 按 restoreStackFor 重建整条回退栈再落到用户正在看的页面（向导步骤
+ * 不持久化，恢复时一定落在列表或详情/控制台/配置/诊断页）。读到之前
+ * 显示加载态，不先挂一个假首页。
  */
 @Composable
 fun PocketVmRoot(
@@ -102,12 +104,23 @@ fun PocketVmRoot(
     ) { }
 
     // 杀进程恢复：DataStore 里读上次页面；null = 还没读到，先显示加载态。
-    var startDestination by remember { mutableStateOf<Any?>(null) }
+    // 恢复的是整条回退栈（issue #4）：深层页不能直接当 startDestination，
+    // 否则栈里只有它一层，返回键直接退出、回不了主页。栈底当
+    // startDestination，其余层在 NavHost 挂好后逐级 navigate 垫上去。
+    var restoreStack by remember { mutableStateOf<List<Any>?>(null) }
+    var restoreDone by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        startDestination = routeForKey(lastRouteStore.readLastRouteKey()) ?: Home
+        restoreStack = restoreStackFor(routeForKey(lastRouteStore.readLastRouteKey()))
     }
 
     val navController = rememberNavController()
+    LaunchedEffect(restoreStack) {
+        val stack = restoreStack ?: return@LaunchedEffect
+        stack.drop(1).forEach { route ->
+            navController.navigate(route) { launchSingleTop = true }
+        }
+        restoreDone = true
+    }
     val currentEntry by navController.currentBackStackEntryAsState()
     val destination = currentEntry?.destination
     val isHome = destination?.hasRoute<Home>() == true
@@ -124,7 +137,10 @@ fun PocketVmRoot(
 
     // 每次切页都把当前路由 key 存进 DataStore，供下次启动恢复。
     // 向导步骤的 routeKey() 返回 null，不存——恢复时不会落回向导。
-    LaunchedEffect(currentEntry) {
+    // 恢复垫栈期间不存：中间层（Home/详情）会把上次的深层页记录冲掉，
+    // 垫完再存最终页即可。
+    LaunchedEffect(currentEntry, restoreDone) {
+        if (!restoreDone) return@LaunchedEffect
         currentEntry?.let { entry ->
             lastRouteStore.saveLastRouteKey(entry.routeKey())
         }
@@ -218,7 +234,7 @@ fun PocketVmRoot(
         Box(
             modifier = Modifier.fillMaxSize(),
         ) {
-            when (val start = startDestination) {
+            when (val stack = restoreStack) {
                 null -> {
                     // 还没读到上次页面：先显示加载态，读到再挂 NavHost。
                     // 不先挂一个假首页——否则恢复时会先闪一下列表。
@@ -232,7 +248,7 @@ fun PocketVmRoot(
                 else -> {
                     AppNavHost(
                         navController = navController,
-                        startDestination = start,
+                        startDestination = stack.first(),
                         state = state,
                         vm = vm,
                         createVm = createVm,
