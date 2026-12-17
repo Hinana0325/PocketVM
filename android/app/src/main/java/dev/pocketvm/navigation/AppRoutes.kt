@@ -106,3 +106,28 @@ data class VmSnapshots(val vmId: String)
 /** 诊断子页：一个分类一页。 */
 @Serializable
 data class DiagnosticDetail(val vmId: String, val type: DiagnosticType)
+
+/**
+ * 杀进程恢复时要重建的回退栈（issue #4）。
+ *
+ * 旧做法把恢复的路由直接当 NavHost 的 startDestination：停在控制台时
+ * 回退栈只有控制台一层，下面没有 Home，返回键直接退出 App，界面上也
+ * 没有回主页的入口。正确做法是 startDestination 固定为栈底（顶层页
+ * 本身、深层页为 Home），再按本表逐级 navigate 垫出中间层，保证返回
+ * 键能一级一级回到主页。
+ *
+ * 顶层页（Home/Environment/About）直接恢复，不垫 Home——它们是底部
+ * 导航的平级目的地，垫了反而多一层返回。未知/空路由回首页。
+ */
+fun restoreStackFor(route: Any?): List<Any> = when (route) {
+    Home, Environment, About -> listOf(route)
+    is VmDetail -> listOf(Home, route)
+    is VmConsole -> listOf(Home, VmDetail(route.vmId), route)
+    is VmConnection -> listOf(Home, VmDetail(route.vmId), route)
+    is VmConfigHome -> listOf(Home, VmDetail(route.vmId), route)
+    is VmDiagnostics -> listOf(Home, VmDetail(route.vmId), route)
+    is VmSnapshots -> listOf(Home, VmDetail(route.vmId), route)
+    is VmConfigDetail -> listOf(Home, VmDetail(route.vmId), VmConfigHome(route.vmId), route)
+    is DiagnosticDetail -> listOf(Home, VmDetail(route.vmId), VmDiagnostics(route.vmId), route)
+    else -> listOf(Home)
+}

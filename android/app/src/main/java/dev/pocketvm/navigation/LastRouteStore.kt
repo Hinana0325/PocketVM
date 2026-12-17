@@ -19,7 +19,8 @@ import kotlinx.coroutines.flow.first
  * Navigation Compose 自带的 saved-state 恢复只覆盖「系统因内存不足杀进程」
  * 的情况；用户从最近任务划掉、或在设置里强行停止，saved-state 不会保留。
  * 所以把「最后一次停留的页面」另外写进 DataStore（Preferences），冷启动时
- * 读出来当 NavHost 的 startDestination。
+ * 读出来重建回退栈（见 AppRoutes.restoreStackFor，issue #4：深层页直接当
+ * startDestination 会让回退栈只剩一层，返回键退出 App、回不了主页）。
  *
  * 只存路由 key（字符串），不存 VM 对象；恢复时按 key 重建路由。
  * 向导步骤不持久化：草稿只在 CreateVmViewModel 的内存里，进程死后草稿
