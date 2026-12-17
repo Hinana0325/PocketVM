@@ -1,0 +1,289 @@
+package dev.pocketvm
+
+import dev.pocketvm.runtime.vnc.FrameBuffer
+import dev.pocketvm.runtime.vnc.PixelFormat
+import dev.pocketvm.runtime.vnc.Rect
+import dev.pocketvm.runtime.vnc.Rfb
+import dev.pocketvm.runtime.vnc.RfbClient
+import dev.pocketvm.runtime.vnc.RfbConnection
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * 用管道流假 RFB 服务端跑完整握手/帧更新/输入事件/改尺寸，
+ * 不依赖真机 QEMU 与本机 TCP。真机效果仍需人工验收
+ * （见 docs/vnc-builtin-plan.md）。
+ */
+class RfbClientTest {
+
+    private class RecordingListener : RfbClient.Listener {
+        val connected = CountDownLatch(1)
+        val frames = CountDownLatch(2)
+        val resized = CountDownLatch(1)
+        val disconnected = CountDownLatch(1)
+
+        @Volatile var width = 0
+        @Volatile var height = 0
+        @Volatile var error: String? = null
+        @Volatile var lastPixels: IntArray? = null
+
+        override fun onConnected(width: Int, height: Int, name: String) {
+            this.width = width
+            this.height = height
+            connected.countDown()
+        }
+
+        override fun onFrame(frameBuffer: FrameBuffer, dirtyRects: List<Rect>) {
+            lastPixels = frameBuffer.pixels.copyOf()
+            frames.countDown()
+        }
+
+        override fun onResize(width: Int, height: Int) {
+            resized.countDown()
+        }
+
+        override fun onDisconnected(error: String?) {
+            this.error = error
+            disconnected.countDown()
+        }
+    }
+
+
+    private class PipeEnd(
+        val connection: RfbConnection,
+        val serverInput: InputStream,
+        val serverOutput: OutputStream,
+    )
+
+    private fun pipe(): PipeEnd {
+        val clientIn = PipedInputStream(64 * 1024)
+        val serverOut = PipedOutputStream(clientIn)
+        val serverIn = PipedInputStream(64 * 1024)
+        val clientOut = PipedOutputStream(serverIn)
+        val connection = object : RfbConnection {
+            override val input: InputStream = clientIn
+            override val output: OutputStream = clientOut
+            override fun close() {
+                try { clientIn.close() } catch (_: Exception) {}
+                try { clientOut.close() } catch (_: Exception) {}
+            }
+        }
+        return PipeEnd(connection, serverIn, serverOut)
+    }
+
+    private fun readFully(input: InputStream, length: Int): ByteArray {
+        val buffer = ByteArray(length)
+        var done = 0
+        while (done < length) {
+            val n = input.read(buffer, done, length - done)
+            check(n > 0) { "假服务端读到 EOF（还差 ${length - done} 字节）" }
+            done += n
+        }
+        return buffer
+    }
+
+    private fun serverInit(width: Int, height: Int, name: String): ByteArray {
+        val out = ByteArray(24 + name.length)
+        out[0] = (width ushr 8).toByte(); out[1] = width.toByte()
+        out[2] = (height ushr 8).toByte(); out[3] = height.toByte()
+        PixelFormat.CLIENT_FORMAT.toBytes().copyInto(out, 4)
+        out[23] = name.length.toByte()
+        name.toByteArray().copyInto(out, 24)
+        return out
+    }
+
+    @Test
+    fun `None 握手加帧更新加输入事件加改尺寸`() {
+        val pipe = pipe()
+        val serverError = arrayOfNulls<Throwable>(1)
+        val inputEvents = arrayOfNulls<ByteArray>(1)
+        val serverThread = Thread {
+            try {
+                run {
+                    val input = pipe.serverInput
+                    val output: OutputStream = pipe.serverOutput
+                    output.write("RFB 003.008\n".toByteArray())
+                    val clientVersion = readFully(input, 12)
+                    check(String(clientVersion) == "RFB 003.008\n")
+                    output.write(byteArrayOf(1, 1)) // 1 种：None
+                    check(input.read() == 1)
+                    output.write(byteArrayOf(0, 0, 0, 0)) // SecurityResult OK
+                    check(input.read() == 1) // ClientInit shared
+                    output.write(serverInit(4, 2, "fake-qemu"))
+                    output.flush()
+                    // SetPixelFormat(20) + SetEncodings(4+5*4)
+                    val spf = readFully(input, 20)
+                    check(spf[0].toInt() == 0 && spf[4].toInt() == 32)
+                    val enc = readFully(input, 24)
+                    check(enc[0].toInt() == 2 && enc[3].toInt() == 5)
+                    // 首次全量更新请求
+                    val request = readFully(input, 10)
+                    check(request[0].toInt() == 3 && request[1].toInt() == 0)
+                    // 一帧 Raw 4x2：第一行红绿蓝白，第二行全黑
+                    val frame = ArrayList<Byte>()
+                    frame.add(0); frame.add(0); frame.add(0); frame.add(1) // 1 个矩形
+                    frame.addAll(listOf(0, 0, 0, 0, 0, 4, 0, 2, 0, 0, 0, 0)) // rect+Raw
+                    fun px(r: Int, g: Int, b: Int) {
+                        frame.add(b.toByte()); frame.add(g.toByte())
+                        frame.add(r.toByte()); frame.add(0)
+                    }
+                    px(255, 0, 0); px(0, 255, 0); px(0, 0, 255); px(255, 255, 255)
+                    repeat(4) { px(0, 0, 0) }
+                    output.write(frame.toByteArray())
+                    output.flush()
+                    // 增量请求
+                    val incremental = readFully(input, 10)
+                    check(incremental[1].toInt() == 1)
+                    // 改尺寸到 2x2（DesktopSize 伪编码 -223）
+                    output.write(
+                        byteArrayOf(
+                            0, 0, 0, 1,
+                            0, 0, 0, 0, 0, 2, 0, 2,
+                            0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x21,
+                        ),
+                    )
+                    output.flush()
+                    // 改尺寸后应是全量请求
+                    val fullAgain = readFully(input, 10)
+                    check(fullAgain[1].toInt() == 0)
+                    // 客户端发来的指针 + 按键事件
+                    inputEvents[0] = readFully(input, 6 + 8)
+                }
+            } catch (t: Throwable) {
+                serverError[0] = t
+            }
+        }
+        serverThread.isDaemon = true
+        serverThread.start()
+
+        val listener = RecordingListener()
+        val client = RfbClient(
+            port = 5900, listener = listener,
+            connectionFactory = { pipe.connection },
+        )
+        client.connect()
+        assertTrue(listener.connected.await(5, TimeUnit.SECONDS))
+        assertEquals(4, listener.width)
+        assertEquals(2, listener.height)
+        assertTrue(listener.frames.await(5, TimeUnit.SECONDS))
+        assertTrue(listener.resized.await(5, TimeUnit.SECONDS))
+        // 改尺寸后帧缓冲重建为 2x2 黑
+        assertEquals(4, listener.lastPixels?.size)
+
+        client.sendPointer(Rfb.BUTTON_LEFT, 3, 1)
+        client.sendKeyTap(listOf(Rfb.KEYSYM_RETURN))
+        serverThread.join(5_000)
+        client.close()
+        assertTrue(listener.disconnected.await(5, TimeUnit.SECONDS))
+        serverError[0]?.let { throw AssertionError("假服务端失败", it) }
+        assertArrayEquals(
+            byteArrayOf(5, 1, 0, 3, 0, 1, 4, 1, 0, 0, 0, 0, 0xFF.toByte(), 0x0D),
+            inputEvents[0],
+        )
+    }
+
+    @Test
+    fun `VNC 密码握手`() {
+        val pipe = pipe()
+        val serverError = arrayOfNulls<Throwable>(1)
+        val serverThread = Thread {
+            try {
+                run {
+                    val input = pipe.serverInput
+                    val output = pipe.serverOutput
+                    output.write("RFB 003.008\n".toByteArray())
+                    readFully(input, 12)
+                    output.write(byteArrayOf(1, 2)) // 1 种：VNC Authentication
+                    check(input.read() == 2)
+                    output.write(ByteArray(16) { it.toByte() }) // 挑战 00..0f
+                    output.flush()
+                    val response = readFully(input, 16)
+                    // "password" 的 DES 应答（openssl 向量，见 RfbProtocolTest）
+                    val expected = byteArrayOf(
+                        0xb8.toByte(), 0x66, 0x92.toByte(), 0x41, 0x25,
+                        0xc8.toByte(), 0xee.toByte(), 0xbb.toByte(), 0x9d.toByte(),
+                        0xeb.toByte(), 0xc1.toByte(), 0xdb.toByte(), 0x61,
+                        0xc5.toByte(), 0x38, 0xe2.toByte(),
+                    )
+                    check(response.contentEquals(expected)) { "密码应答不对" }
+                    output.write(byteArrayOf(0, 0, 0, 0))
+                    check(input.read() == 1)
+                    output.write(serverInit(800, 600, "fake-qemu"))
+                    output.flush()
+                    readFully(input, 20 + 24 + 10)
+                    // 保持连接直到客户端关闭
+                    while (input.read() >= 0) {
+                        // 丢弃
+                    }
+                }
+            } catch (t: Throwable) {
+                serverError[0] = t
+            }
+        }
+        serverThread.isDaemon = true
+        serverThread.start()
+
+        val listener = RecordingListener()
+        val client = RfbClient(
+            port = 5900,
+            password = "password",
+            listener = listener,
+            connectionFactory = { pipe.connection },
+        )
+        client.connect()
+        assertTrue(listener.connected.await(5, TimeUnit.SECONDS))
+        assertEquals(800, listener.width)
+        client.close()
+        assertTrue(listener.disconnected.await(5, TimeUnit.SECONDS))
+        serverThread.join(5_000)
+        serverError[0]?.let { throw AssertionError("假服务端失败", it) }
+    }
+
+    @Test
+    fun `认证失败给出中文原因`() {
+        val pipe = pipe()
+        val serverThread = Thread {
+            try {
+                run {
+                    val input = pipe.serverInput
+                    val output = pipe.serverOutput
+                    output.write("RFB 003.008\n".toByteArray())
+                    readFully(input, 12)
+                    output.write(byteArrayOf(1, 2))
+                    check(input.read() == 2)
+                    output.write(ByteArray(16))
+                    output.flush()
+                    readFully(input, 16)
+                    val reason = "bad password"
+                    output.write(byteArrayOf(0, 0, 0, 1)) // SecurityResult 失败
+                    output.write(byteArrayOf(0, 0, 0, reason.length.toByte()))
+                    output.write(reason.toByteArray())
+                    output.flush()
+                }
+            } catch (_: Throwable) {
+                // 客户端断开即可
+            }
+        }
+        serverThread.isDaemon = true
+        serverThread.start()
+
+        val listener = RecordingListener()
+        val client = RfbClient(
+            port = 5900,
+            password = "wrong",
+            listener = listener,
+            connectionFactory = { pipe.connection },
+        )
+        client.connect()
+        assertTrue(listener.disconnected.await(5, TimeUnit.SECONDS))
+        assertTrue(listener.error?.contains("认证失败") == true)
+    }
+}
