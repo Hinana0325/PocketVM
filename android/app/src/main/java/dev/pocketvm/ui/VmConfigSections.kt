@@ -34,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import dev.pocketvm.core.config.Issue
 import dev.pocketvm.gsi.GsiAssembler
 import dev.pocketvm.core.config.Severity
@@ -49,6 +48,7 @@ import dev.pocketvm.core.model.VmPlatform
 import dev.pocketvm.runtime.AppleRestore
 import dev.pocketvm.storage.AppleAssets
 import dev.pocketvm.ui.theme.MonoTextStyle
+import dev.pocketvm.ui.theme.PocketTokens
 import java.io.File
 
 /**
@@ -120,7 +120,7 @@ fun IdentitySection(draft: VmConfig, createVm: CreateVmViewModel) {
             modifier = Modifier.fillMaxWidth(),
         )
         // A7：3 个长标签改为整行单选，避免 320dp / 大字号横向裁切。
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
             VmPlatform.values().forEach { platform ->
                 val description = when (platform) {
                     VmPlatform.UEFI_ARM64 ->
@@ -450,7 +450,7 @@ fun InstallMediaSection(draft: VmConfig, state: UiState, createVm: CreateVmViewM
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
             OutlinedButton(
                 onClick = { isoPicker.launch(arrayOf("application/x-iso9660-image", "application/octet-stream", "*/*")) },
                 enabled = state.importing == null,
@@ -491,7 +491,7 @@ fun InstallMediaSection(draft: VmConfig, state: UiState, createVm: CreateVmViewM
         }
         if (MediaHints.looksLikeWindows(draft.isoPath, draft.name)) {
             MediaHints.classifyIso(draft.isoPath)?.let { info ->
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xxs)) {
                     Text(
                         info.label,
                         style = MaterialTheme.typography.bodySmall,
@@ -516,7 +516,7 @@ fun InstallMediaSection(draft: VmConfig, state: UiState, createVm: CreateVmViewM
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         state.importing?.let { progress ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -570,7 +570,7 @@ fun DriverIsoSection(draft: VmConfig, state: UiState, createVm: CreateVmViewMode
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
             OutlinedButton(
                 onClick = { driverIsoPicker.launch(arrayOf("application/x-iso9660-image", "application/octet-stream", "*/*")) },
                 enabled = state.importing == null,
@@ -641,7 +641,7 @@ fun HardwareSection(draft: VmConfig, state: UiState, createVm: CreateVmViewModel
         )
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
         ) {
             listOf(2048, 4096, 6144, 8192)
                 .filter { mb ->
@@ -676,7 +676,7 @@ fun HardwareSection(draft: VmConfig, state: UiState, createVm: CreateVmViewModel
                 valueText = "${draft.diskSizeGb} GB",
                 onChange = { gb -> createVm.updateDraft { it.copy(diskSizeGb = (gb / 16).toInt() * 16) } },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                 listOf(64, 128, 256).forEach { size ->
                     OutlinedButton(onClick = { createVm.updateDraft { it.copy(diskSizeGb = size) } }) {
                         Text("$size GB")
@@ -703,7 +703,7 @@ fun StorageBusSection(draft: VmConfig, createVm: CreateVmViewModel) {
         title = "存储总线",
         subtitle = "Windows 安装程序自带 NVMe 与 USB 驱动；virtio 需要额外注入驱动盘",
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
             listOf(
                 StorageController.NVME to "NVMe（推荐）",
                 StorageController.VIRTIO to "virtio",
@@ -783,7 +783,7 @@ fun VncDisplaySection(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
             // P1 已下线局域网入口：执行层缺 DES 后端，密码认证的 VNC 起不来。
             // 单选项仍按原交互渲染，旧配置（VncAccess.LAN）会显示为可点击的
             // 「仅本机」，点一下即可把草稿迁回唯一可用模式。
@@ -825,7 +825,7 @@ fun VncDisplaySection(
         Text(
             "端口转发（把客户机的服务暴露到手机上）",
             style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(top = 12.dp),
+            modifier = Modifier.padding(top = PocketTokens.Spacing.md),
         )
 
         draft.portForwards.forEach { forward ->
@@ -850,7 +850,7 @@ fun VncDisplaySection(
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OutlinedTextField(
@@ -885,7 +885,7 @@ fun VncDisplaySection(
             ) { Text("添加") }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xs)) {
             // Preset host ports sit at guest+2000: memorable, and never in
             // the <1024 range an Android app cannot bind.
             listOf("远程桌面" to 3389, "SSH" to 22, "网页" to 80).forEach { (label, guestPort) ->
@@ -945,7 +945,7 @@ fun AdvancedSection(draft: VmConfig, createVm: CreateVmViewModel) {
         ).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
             ) {
                 row.forEach { (mode, label) ->
                     if (draft.launchMode == mode) {
@@ -1104,7 +1104,7 @@ fun IssuesSection(issues: List<Issue>) {
             } else {
                 MaterialTheme.colorScheme.primary
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                 Text(
                     if (issue.severity == Severity.ERROR) "错误" else "警告",
                     style = MaterialTheme.typography.labelSmall,
@@ -1145,7 +1145,7 @@ fun DraftSummaryChips(draft: VmConfig) {
     val isAndroid = draft.platform == VmPlatform.ANDROID_ARM64
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
     ) {
         SpecChip(draft.platform.label)
         SpecChip("${draft.cpuCores} vCPU")
@@ -1218,7 +1218,7 @@ fun <T> ChoiceRow(
         )
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
         ) {
             options.forEach { (value, text) ->
                 if (value == selected) {
