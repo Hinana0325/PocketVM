@@ -2,7 +2,6 @@ package dev.pocketvm.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -15,7 +14,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.sp
 
@@ -42,10 +40,11 @@ val HeroGradient = Brush.verticalGradient(
     ),
 )
 
-/** Larger radius for hero/cards so surfaces feel layered rather than flat. */
-val ShapeHero = RoundedCornerShape(24.dp)
-val ShapeCard = RoundedCornerShape(16.dp)
-val ShapeChip = RoundedCornerShape(50.dp)
+/** Larger radius for hero/cards so surfaces feel layered rather than flat.
+ * 数值来自设计令牌 PocketTokens.Radius，这里只留旧名字兼容存量调用。 */
+val ShapeHero = PocketTokens.Radius.shapeXl
+val ShapeCard = PocketTokens.Radius.shapeLg
+val ShapeChip = PocketTokens.Radius.shapePill
 
 private val DarkScheme = darkColorScheme(
     primary = Color(0xFFC9CDD3),

@@ -17,8 +17,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import dev.pocketvm.data.ThemeMode
+import dev.pocketvm.ui.icons.PocketVmIcons
+import dev.pocketvm.ui.theme.PocketTokens
 
 @Composable
 fun EnvironmentScreen(
@@ -31,8 +32,8 @@ fun EnvironmentScreen(
     var expanded by remember { mutableStateOf(true) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(PocketTokens.Spacing.pageHorizontal),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.cardGap),
     ) {
         item {
             HeroHeader(
@@ -47,8 +48,8 @@ fun EnvironmentScreen(
                 },
             ) {
                 Row(
-                    modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(top = PocketTokens.Spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                 ) {
                     HeroStat(
                         "执行层",
@@ -78,7 +79,7 @@ fun EnvironmentScreen(
         }
         state.env?.takeIf { it.staticExec == false }?.let { env ->
             item {
-                SectionCard(title = "本机限制", subtitle = "不是 PocketVM 的 bug，是设备 bionic 的限制") {
+                SectionCard(title = "本机限制", subtitle = "不是 PocketVM 的 bug，是设备 bionic 的限制", icon = PocketVmIcons.Article) {
                     Text(
                         "你的系统无法自举静态可执行文件，因此 QEMU 必须以动态链接（PIE）方式构建，" +
                             "由 /system/bin/linker64 加载。只要放进正确的 lib*.so 就能跑。",
@@ -89,8 +90,8 @@ fun EnvironmentScreen(
             }
         }
         item {
-            SectionCard(title = "它在测什么", subtitle = "P0 门槛：QEMU 真能执行，而不只是文件存在") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SectionCard(title = "它在测什么", subtitle = "P0 门槛：QEMU 真能执行，而不只是文件存在", icon = PocketVmIcons.MonitorHeart) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Text(
                         "· 执行层是否能被 linker64 加载（命名、SONAME、依赖闭包）",
                         style = MaterialTheme.typography.bodySmall,
@@ -116,9 +117,9 @@ fun EnvironmentScreen(
         }
         item {
             // P2：主题偏好（DataStore app_prefs）。以前只跟系统，现在可固定。
-            SectionCard(title = "外观", subtitle = "主题存在偏好里，重启后还在") {
+            SectionCard(title = "外观", subtitle = "主题存在偏好里，重启后还在", icon = PocketVmIcons.Dashboard) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                 ) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(

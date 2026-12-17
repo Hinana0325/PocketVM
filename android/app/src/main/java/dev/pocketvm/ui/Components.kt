@@ -2,7 +2,12 @@ package dev.pocketvm.ui
 
 import dev.pocketvm.ui.icons.PocketVmIcons
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -62,6 +67,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import dev.pocketvm.ui.theme.Danger
 import dev.pocketvm.ui.theme.ShapeChip
 import dev.pocketvm.ui.theme.ShapeHero
+import dev.pocketvm.ui.theme.PocketTokens
 import dev.pocketvm.ui.theme.Success
 
 enum class Tone { Idle, Busy, Ok, Error }
@@ -76,29 +82,48 @@ fun SectionCard(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    icon: ImageVector? = null,
     headerEnd: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, PocketTokens.Radius.shapeLg)
             .border(
-                width = 1.dp,
+                width = PocketTokens.Stroke.hairline,
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(16.dp),
+                shape = PocketTokens.Radius.shapeLg,
             )
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(PocketTokens.Spacing.cardPadding),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (icon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(PocketTokens.Icon.tile)
+                        .background(
+                            MaterialTheme.colorScheme.surfaceContainerHighest,
+                            PocketTokens.Radius.shapeSm,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(PocketTokens.Icon.sm),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Column(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.weight(1f, false),
+                modifier = Modifier.weight(1f),
             ) {
                 Text(
                     title,
@@ -145,7 +170,23 @@ fun CollapsibleSection(
             }
         },
     ) {
-        if (expanded) content()
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(
+                tween(PocketTokens.Motion.expandMs, easing = PocketTokens.Motion.emphasized),
+            ) + expandVertically(
+                tween(PocketTokens.Motion.expandMs, easing = PocketTokens.Motion.emphasized),
+            ),
+            exit = fadeOut(
+                tween(PocketTokens.Motion.pageExitMs, easing = PocketTokens.Motion.standard),
+            ) + shrinkVertically(
+                tween(PocketTokens.Motion.pageExitMs, easing = PocketTokens.Motion.standard),
+            ),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md)) {
+                content()
+            }
+        }
     }
 }
 
