@@ -194,6 +194,9 @@ class RfbClientTest {
     fun `VNC 密码握手`() {
         val pipe = pipe()
         val serverError = arrayOfNulls<Throwable>(1)
+        // onConnected 在客户端发出 SetPixelFormat 等消息之前回调，
+        // 测试线程若抢先 close，服务端读那 54 字节会撞 EOF（CI 实测竞态）。
+        val serverConsumedInit = CountDownLatch(1)
         val serverThread = Thread {
             try {
                 run {
@@ -219,6 +222,7 @@ class RfbClientTest {
                     output.write(serverInit(800, 600, "fake-qemu"))
                     output.flush()
                     readFully(input, 20 + 24 + 10)
+                    serverConsumedInit.countDown()
                     // 保持连接直到客户端关闭
                     while (input.read() >= 0) {
                         // 丢弃
@@ -241,6 +245,7 @@ class RfbClientTest {
         client.connect()
         assertTrue(listener.connected.await(5, TimeUnit.SECONDS))
         assertEquals(800, listener.width)
+        assertTrue(serverConsumedInit.await(5, TimeUnit.SECONDS))
         client.close()
         assertTrue(listener.disconnected.await(5, TimeUnit.SECONDS))
         serverThread.join(5_000)
