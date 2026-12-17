@@ -9,10 +9,11 @@ import java.io.File
  * Ships QEMU's runtime data with the APK and unpacks it on first use.
  *
  * Right now that means the keymaps. They are not optional: VNC turns an RFB
- * keysym into a QEMU key code through `pc-bios/keymaps/en-us`, and if the file is
- * missing QEMU prints "Could not read keymap file" and typed characters are
- * dropped. That failure looks exactly like "VNC input is broken", so the data has
- * to travel with the binary.
+ * keysym into a QEMU key code through `keymaps/en-us` under the `-L` data
+ * dir, and if the file is missing QEMU prints "Could not read keymap file"
+ * and typed characters are dropped. That failure looks exactly like "VNC
+ * input is broken" (issue #4), so the data has to travel with the binary
+ * and its extraction has to be verified, not assumed.
  */
 object QemuAssets {
 
@@ -41,8 +42,13 @@ object QemuAssets {
      * Independent marker for the `-L` data dir. v3 puts `efi-virtio.rom` at the
      * **root** of the data dir: QEMU's qemu_find_file() uses subdir "" for
      * QEMU_FILE_TYPE_BIOS, so `<data_dir>/pc-bios/...` is never searched.
+     * v4 (issue #4): the completeness check also requires `keymaps/en-us`.
+     * v3 only checked the ROM, so an extraction that missed the keymaps
+     * subtree still wrote the marker and short-circuited every retry —
+     * VNC typing then dropped characters forever, with no self-heal.
+     * Bumping the marker forces one re-extraction on existing installs.
      */
-    private const val SHARE_MARKER = ".extracted-qemu-v3"
+    private const val SHARE_MARKER = ".extracted-qemu-v4"
 
     /** virt's pflash device is 64 MiB; anything far below that is a -bios image. */
     private const val MIN_PFLASH_BYTES = 32L * 1024 * 1024
@@ -55,25 +61,41 @@ object QemuAssets {
             // The marker alone is not proof: a previous copy could have missed a
             // subtree (AssetManager.list() is not guaranteed to enumerate it) yet
             // still written the marker, which then short-circuits every retry.
-            if (marker.isFile && File(target, ROM_SENTINEL).isFile) return target
+            // Both sentinels must be present: the ROM decides whether the VM
+            // starts with a NIC, the keymap decides whether VNC typing works.
+            if (marker.isFile && File(target, ROM_SENTINEL).isFile &&
+                File(target, KEYMAP_SENTINEL).isFile
+            ) {
+                return target
+            }
 
             if (!hasAssets(context.assets, ASSET_ROOT)) return null
             target.mkdirs()
             copyTree(context.assets, ASSET_ROOT, target)
-            // Copy the ROM by exact path too: this file decides whether the VM
-            // can start with a NIC, so it must not depend on directory listing.
-            if (!File(target, ROM_SENTINEL).isFile) {
-                copyFileAsset(context.assets, "$ASSET_ROOT/$ROM_SENTINEL", File(target, ROM_SENTINEL))
+            // Copy both sentinels by exact path too: they must not depend on
+            // directory listing enumerating their subtrees.
+            for (sentinel in listOf(ROM_SENTINEL, KEYMAP_SENTINEL)) {
+                if (!File(target, sentinel).isFile) {
+                    copyFileAsset(context.assets, "$ASSET_ROOT/$sentinel", File(target, sentinel))
+                }
             }
-            if (File(target, ROM_SENTINEL).isFile) marker.writeText("ok")
+            if (File(target, ROM_SENTINEL).isFile && File(target, KEYMAP_SENTINEL).isFile) {
+                marker.writeText("ok")
+            }
             target
         } catch (t: Throwable) {
             null
         }
     }
 
-    /** ROM that virtio-net-pci hardcodes; also the sentinel for a complete -L tree. */
+    /** ROM that virtio-net-pci hardcodes; one sentinel for a complete -L tree. */
     private const val ROM_SENTINEL = "efi-virtio.rom"
+
+    /**
+     * Keymap QEMU loads for VNC keysym translation (default layout, no `-k`
+     * is passed); the other sentinel. Missing it drops typed characters.
+     */
+    private const val KEYMAP_SENTINEL = "keymaps/en-us"
 
     // ---- ChefKiss Inferno 的 `-L` 数据与开机画面 ----
     // iOS 机型的显示管线在初始化时会读一张开机图（缺失就直接 abort），并且 VNC
