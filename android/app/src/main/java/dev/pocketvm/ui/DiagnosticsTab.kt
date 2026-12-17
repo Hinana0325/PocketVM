@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -34,7 +33,6 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import dev.pocketvm.core.model.RunManifest
 import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.core.model.VmRuntimeState
@@ -46,6 +44,7 @@ import dev.pocketvm.diagnostics.SessionReport
 import dev.pocketvm.diagnostics.StallHypothesis
 import dev.pocketvm.ui.theme.MonoTextStyle
 import dev.pocketvm.ui.theme.PocketVmTheme
+import dev.pocketvm.ui.theme.PocketTokens
 import kotlinx.coroutines.delay
 
 
@@ -108,7 +107,7 @@ internal fun HealthVerdictCard(
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
         ) {
             OutlinedButton(onClick = onExport, modifier = Modifier.weight(1f)) {
                 Text("导出诊断包")
@@ -125,7 +124,7 @@ internal fun HealthVerdictCard(
                         ),
                     )
                 },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                modifier = Modifier.weight(1f).heightIn(min = PocketTokens.Size.buttonHeight),
             ) { Text(if (copied) "已复制" else "复制判读摘要") }
         }
         val showLogs = DiagnosticsFormat.offersLogs(displayed)
@@ -133,12 +132,12 @@ internal fun HealthVerdictCard(
         if (showLogs || showStop) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
             ) {
                 if (showLogs) {
                     TextButton(
                         onClick = onOpenLogs,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = PocketTokens.Size.buttonHeight),
                     ) { Text("查看日志") }
                 }
                 if (showStop) {
@@ -229,21 +228,21 @@ internal fun ThreadDistributionCard(snapshot: DiagSnapshot, stale: Boolean) {
             vcpus.forEachIndexed { index, percent ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         "vCPU $index",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(52.dp),
+                        modifier = Modifier.width(PocketTokens.Size.labelColumn),
                     )
                     MeterBar(fraction = percent / 100f, modifier = Modifier.weight(1f))
                     Text(
                         DiagnosticsFormat.formatPercent(percent),
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         textAlign = TextAlign.End,
-                        modifier = Modifier.width(44.dp),
+                        modifier = Modifier.width(PocketTokens.Size.labelColumnNarrow),
                     )
                 }
             }
@@ -281,10 +280,10 @@ internal fun RawSnapshotCard(snapshot: DiagSnapshot) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 240.dp)
-                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                .heightIn(max = PocketTokens.Size.rawSnapshotMax)
+                .background(MaterialTheme.colorScheme.surface, PocketTokens.Radius.shapeSm)
                 .verticalScroll(rememberScrollState())
-                .padding(8.dp),
+                .padding(PocketTokens.Spacing.sm),
         ) {
             Text(
                 DiagnosticsFormat.rawSnapshotText(snapshot),
@@ -300,7 +299,7 @@ internal fun RawSnapshotCard(snapshot: DiagSnapshot) {
 @Composable
 internal fun PreparingPanel() {
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier.fillMaxSize().padding(PocketTokens.Spacing.lg),
     ) {
         SectionCard(title = "健康判定", subtitle = "启动中") {
             StatusChip(text = "启动中", tone = Tone.Busy)
@@ -317,8 +316,8 @@ internal fun PreparingPanel() {
 internal fun StoppingPanel(diag: WatchdogUiState) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(PocketTokens.Spacing.pageHorizontal),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         item {
             SectionCard(title = "健康判定", subtitle = "停止中") {
@@ -340,8 +339,8 @@ internal fun StoppingPanel(diag: WatchdogUiState) {
 internal fun WaitingFirstSamplePanel(diag: WatchdogUiState, onExport: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(PocketTokens.Spacing.pageHorizontal),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         item {
             SectionCard(
@@ -381,7 +380,7 @@ internal fun WaitingFirstSamplePanel(diag: WatchdogUiState, onExport: () -> Unit
 @Composable
 internal fun WatchdogDisabledPanel(onExport: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier.fillMaxSize().padding(PocketTokens.Spacing.lg),
         verticalArrangement = Arrangement.Center,
     ) {
         EmptyState(
@@ -402,7 +401,7 @@ internal fun EmptyPanel(
     onAction: (() -> Unit)? = null,
 ) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier.fillMaxSize().padding(PocketTokens.Spacing.lg),
         verticalArrangement = Arrangement.Center,
     ) {
         EmptyState(
@@ -463,8 +462,8 @@ internal fun RecentRunPanel(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(PocketTokens.Spacing.pageHorizontal),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         item {
             SectionCard(title = "最近一次运行", subtitle = "最近一次运行摘要") {
@@ -478,7 +477,7 @@ internal fun RecentRunPanel(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                 ) {
                     OutlinedButton(onClick = onExport, modifier = Modifier.weight(1f)) {
                         Text("导出诊断包")
@@ -486,13 +485,13 @@ internal fun RecentRunPanel(
                     if (copyText != null) {
                         TextButton(
                             onClick = { onCopySummary(copyText) },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = PocketTokens.Size.buttonHeight),
                         ) { Text(if (copied) "已复制" else "复制判读摘要") }
                     }
                 }
                 TextButton(
                     onClick = onOpenLogs,
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier.heightIn(min = PocketTokens.Size.buttonHeight),
                 ) { Text("查看日志") }
             }
         }
@@ -510,7 +509,7 @@ internal fun RecentRunPanel(
 internal fun NumberRow(key: String, value: String, dimmed: Boolean = false) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         Text(
             key,
@@ -536,7 +535,7 @@ internal fun NumberRow(key: String, value: String, dimmed: Boolean = false) {
 internal fun SignalRowUi(signal: SignalUi, dimmed: Boolean = false) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusChip(text = signal.state, tone = signal.tone.toTone())
@@ -576,7 +575,7 @@ internal fun EventsCard(events: List<DiagEvent>, emptyText: String) {
             visible.forEach { event ->
                 val key = "${event.epochMs}:${event.kind}"
                 val open = key in expandedKeys
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xxs)) {
                     Text(
                         DiagnosticsFormat.eventHeadline(event),
                         style = MaterialTheme.typography.bodySmall,
@@ -594,8 +593,8 @@ internal fun EventsCard(events: List<DiagEvent>, emptyText: String) {
                                 onClick = {
                                     expandedKeys = if (open) expandedKeys - key else expandedKeys + key
                                 },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                                contentPadding = PaddingValues(horizontal = 0.dp),
+                                modifier = Modifier.heightIn(min = PocketTokens.Size.buttonHeight),
+                                contentPadding = PaddingValues(horizontal = PocketTokens.Spacing.none),
                             ) { Text(if (open) "收起" else "展开") }
                         }
                     }
@@ -604,7 +603,7 @@ internal fun EventsCard(events: List<DiagEvent>, emptyText: String) {
             if (events.size > DiagnosticsFormat.EVENT_PREVIEW_LIMIT) {
                 TextButton(
                     onClick = { showAll = !showAll },
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = Modifier.heightIn(min = PocketTokens.Size.buttonHeight),
                 ) {
                     Text(if (showAll) "收起" else "展开全部 ${events.size} 条")
                 }
@@ -661,7 +660,7 @@ internal fun SessionReportCard(report: SessionReport) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         report.sessions.take(SESSION_REPORT_LIMIT).forEach { session ->
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xxs)) {
                 Text(
                     DiagnosticsFormat.sessionHeadline(session),
                     style = MaterialTheme.typography.bodySmall,

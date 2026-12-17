@@ -31,7 +31,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.core.content.FileProvider
 import android.content.Intent
@@ -44,6 +43,7 @@ import dev.pocketvm.core.model.VmRuntimeState
 import dev.pocketvm.diagnostics.DiagSnapshot
 import dev.pocketvm.diagnostics.SessionReport
 import dev.pocketvm.navigation.DiagnosticType
+import dev.pocketvm.ui.theme.PocketTokens
 
 /**
  * 诊断中心（P1）：入口 + 5 个子页。
@@ -84,8 +84,8 @@ fun VmDiagnosticsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(PocketTokens.Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
         ) {
             SectionCard(title = "健康判定", subtitle = "每 5 秒采样一次") {
                 if (snapshot == null) {
@@ -122,7 +122,7 @@ fun VmDiagnosticsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onOpenDetail(type) }
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = PocketTokens.Spacing.md),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -304,7 +304,7 @@ fun DiagnosticDetailScreen(
                                 "暂无启动记录：启动一次虚拟机后，这里会按会话聚合启动报表。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp),
+                                modifier = Modifier.padding(PocketTokens.Spacing.lg),
                             )
                         }
                     }
@@ -350,8 +350,8 @@ private fun DiagnosticSubPage(
             if (snapshot != null) {
                 androidx.compose.foundation.lazy.LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(PocketTokens.Spacing.pageHorizontal),
+                    verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
                 ) {
                     runningContent(snapshot)
                 }
@@ -508,7 +508,7 @@ private fun DeveloperDebugSection(vm: DebugSettingsViewModel = hiltViewModel()) 
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                 TextButton(onClick = {
                     clipboard.setText(AnnotatedString(st.token))
                 }) { Text("复制") }

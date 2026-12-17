@@ -26,9 +26,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.core.model.VmPlatform
+import dev.pocketvm.ui.theme.PocketTokens
 
 /**
  * 新建向导 5 步（P1）。
@@ -194,7 +194,7 @@ fun WizardScaffold(
             onBack = requestBack,
         )
         // 步骤指示：第 X 步 / 共 5 步。
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = PocketTokens.Spacing.lg, vertical = PocketTokens.Spacing.sm)) {
             Text(
                 "第 $step 步 / 共 5 步",
                 style = MaterialTheme.typography.labelMedium,
@@ -202,7 +202,7 @@ fun WizardScaffold(
             )
             LinearProgressIndicator(
                 progress = { step / 5f },
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = PocketTokens.Spacing.sm),
             )
         }
 
@@ -210,8 +210,8 @@ fun WizardScaffold(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = PocketTokens.Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
         ) {
             content()
         }
@@ -219,8 +219,8 @@ fun WizardScaffold(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = PocketTokens.Spacing.lg, vertical = PocketTokens.Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
         ) {
             if (onPrev != null) {
                 OutlinedButton(
