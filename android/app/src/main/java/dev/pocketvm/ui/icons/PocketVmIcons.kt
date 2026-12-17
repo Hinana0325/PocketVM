@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.unit.dp
+import dev.pocketvm.ui.theme.PocketTokens
 
 /**
  * PocketVM 本地图标集。
@@ -19,8 +19,8 @@ object PocketVmIcons {
     private fun icon(name: String, vararg paths: PathBuilder.() -> Unit): ImageVector =
         ImageVector.Builder(
             name = name,
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
+            defaultWidth = PocketTokens.Icon.md,
+            defaultHeight = PocketTokens.Icon.md,
             viewportWidth = 24f,
             viewportHeight = 24f,
         ).apply {

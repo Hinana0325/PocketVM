@@ -100,6 +100,22 @@ private val LightScheme = lightColorScheme(
     scrim = Color(0xFF000000),
 )
 
+// ---- 状态色深浅变体与 Hero 深色玻璃（原散落在 Components.kt，2026-12-18 并入主题）----
+val StatusIdleDark = Color(0xFF8A8A8A)
+val StatusIdleLight = Color(0xFF6B7280)
+val StatusBusyDark = Color(0xFFC9CDD3)
+val StatusBusyLight = Color(0xFF3F4756)
+val StatusOkLight = Color(0xFF24614A)
+val StatusErrorLight = Color(0xFFA02020)
+val HeroSurfaceStart = Color(0xFF262626)
+val HeroSurfaceEnd = Color(0xFF121212)
+val HeroGlow = Color(0xFFC9CDD3)
+val HeroGlowSecondary = Color(0xFF9AA0A6)
+val HeroTitleStart = Color(0xFFF2F2F2)
+val HeroSubtitle = Color(0xFFB9B9C6)
+val HeroStatValue = Color(0xFFF3F3F7)
+val HeroStatLabel = Color(0x99FFFFFF)
+
 val MonoTextStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
     fontSize = 11.sp,

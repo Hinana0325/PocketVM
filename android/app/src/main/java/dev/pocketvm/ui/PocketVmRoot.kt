@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -55,6 +53,7 @@ import dev.pocketvm.navigation.LastRouteStore
 import dev.pocketvm.navigation.restoreStackFor
 import dev.pocketvm.navigation.routeForKey
 import dev.pocketvm.navigation.routeKey
+import dev.pocketvm.ui.theme.PocketTokens
 import java.io.File
 import kotlinx.coroutines.launch
 
@@ -211,10 +210,10 @@ fun PocketVmRoot(
                         },
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = PocketTokens.Radius.shapeLg,
                         elevation = FloatingActionButtonDefaults.elevation(
-                            defaultElevation = 8.dp,
-                            pressedElevation = 12.dp,
+                            defaultElevation = PocketTokens.Elevation.resting,
+                            pressedElevation = PocketTokens.Elevation.pressed,
                         ),
                         icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                         text = { Text("新建虚拟机") },
@@ -227,7 +226,7 @@ fun PocketVmRoot(
         val layoutDirection = LocalLayoutDirection.current
         val topBarScreenPadding = PaddingValues(
             start = padding.calculateStartPadding(layoutDirection),
-            top = 0.dp,
+            top = PocketTokens.Spacing.none,
             end = padding.calculateEndPadding(layoutDirection),
             bottom = padding.calculateBottomPadding(),
         )

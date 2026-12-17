@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
@@ -61,13 +60,25 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import dev.pocketvm.ui.theme.Danger
 import dev.pocketvm.ui.theme.ShapeChip
 import dev.pocketvm.ui.theme.ShapeHero
 import dev.pocketvm.ui.theme.PocketTokens
+import dev.pocketvm.ui.theme.HeroGlow
+import dev.pocketvm.ui.theme.HeroGlowSecondary
+import dev.pocketvm.ui.theme.HeroStatLabel
+import dev.pocketvm.ui.theme.HeroStatValue
+import dev.pocketvm.ui.theme.HeroSubtitle
+import dev.pocketvm.ui.theme.HeroSurfaceEnd
+import dev.pocketvm.ui.theme.HeroSurfaceStart
+import dev.pocketvm.ui.theme.HeroTitleStart
+import dev.pocketvm.ui.theme.StatusBusyDark
+import dev.pocketvm.ui.theme.StatusBusyLight
+import dev.pocketvm.ui.theme.StatusErrorLight
+import dev.pocketvm.ui.theme.StatusIdleDark
+import dev.pocketvm.ui.theme.StatusIdleLight
+import dev.pocketvm.ui.theme.StatusOkLight
 import dev.pocketvm.ui.theme.Success
 
 enum class Tone { Idle, Busy, Ok, Error }
@@ -122,7 +133,7 @@ fun SectionCard(
                 }
             }
             Column(
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xxs),
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
@@ -161,7 +172,7 @@ fun CollapsibleSection(
         subtitle = subtitle,
         modifier = modifier,
         headerEnd = {
-            IconButton(onClick = onToggle, modifier = Modifier.size(28.dp)) {
+            IconButton(onClick = onToggle, modifier = Modifier.size(PocketTokens.Size.iconButton)) {
                 Icon(
                     if (expanded) PocketVmIcons.ExpandLess else PocketVmIcons.ExpandMore,
                     contentDescription = if (expanded) "收起" else "展开",
@@ -201,19 +212,19 @@ fun StatusChip(
     val dark = onDarkSurface || isSystemInDarkTheme()
     // 浅色主题下用加深的语义色，16% 透明底上的 11sp 文本也能过 AA（≥4.5:1）。
     val color = when (tone) {
-        Tone.Idle -> if (dark) Color(0xFF8A8A8A) else Color(0xFF6B7280)
-        Tone.Busy -> if (dark) Color(0xFFC9CDD3) else Color(0xFF3F4756)
-        Tone.Ok -> if (dark) Success else Color(0xFF24614A)
-        Tone.Error -> if (dark) Danger else Color(0xFFA02020)
+        Tone.Idle -> if (dark) StatusIdleDark else StatusIdleLight
+        Tone.Busy -> if (dark) StatusBusyDark else StatusBusyLight
+        Tone.Ok -> if (dark) Success else StatusOkLight
+        Tone.Error -> if (dark) Danger else StatusErrorLight
     }
-    val animated by animateColorAsState(color, animationSpec = tween(400), label = "statusTone")
+    val animated by animateColorAsState(color, animationSpec = tween(PocketTokens.Motion.stateMs), label = "statusTone")
     // 启动中/停止中时让圆点呼吸；其余状态不创建无限动画，避免常驻重绘。
     val dotAlpha = if (tone == Tone.Busy) {
         val transition = rememberInfiniteTransition(label = "statusPulse")
         val pulse by transition.animateFloat(
             initialValue = 0.35f,
             targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+            animationSpec = infiniteRepeatable(tween(PocketTokens.Motion.pulseMs), RepeatMode.Reverse),
             label = "statusPulseValue",
         )
         pulse
@@ -223,13 +234,13 @@ fun StatusChip(
     Row(
         modifier = modifier
             .background(animated.copy(alpha = 0.16f), ShapeChip)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = PocketTokens.Spacing.md, vertical = PocketTokens.Spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(6.dp)
+                .size(PocketTokens.Size.dot)
                 .background(animated.copy(alpha = dotAlpha), CircleShape),
         )
         Text(
@@ -246,7 +257,7 @@ fun StatusChip(
 fun KeyValueRow(key: String, value: String, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         Text(
             key,
@@ -334,16 +345,16 @@ fun PocketNavBar(current: TopLevelDestination, onSelect: (TopLevelDestination) -
         NavDestination(TopLevelDestination.ABOUT, "关于", Icons.Filled.Info),
     )
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PocketTokens.Spacing.lg, vertical = PocketTokens.Spacing.md),
     ) {
         Surface(
-            shape = RoundedCornerShape(26.dp),
+            shape = PocketTokens.Radius.shapeXl,
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-            shadowElevation = 14.dp,
+            shadowElevation = PocketTokens.Elevation.floating,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(6.dp),
+                modifier = Modifier.fillMaxWidth().padding(PocketTokens.Spacing.sm),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -352,25 +363,25 @@ fun PocketNavBar(current: TopLevelDestination, onSelect: (TopLevelDestination) -
                     val indicator by animateColorAsState(
                         if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                         else Color.Transparent,
-                        animationSpec = tween(300),
+                        animationSpec = tween(PocketTokens.Motion.stateMs),
                         label = "navIndicator",
                     )
                     val content by animateColorAsState(
                         if (selected) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = tween(300),
+                        animationSpec = tween(PocketTokens.Motion.stateMs),
                         label = "navContent",
                     )
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(PocketTokens.Radius.shapeXl)
                             .background(indicator)
                             .clickable { if (!selected) onSelect(dest.destination) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .padding(horizontal = PocketTokens.Spacing.lg, vertical = PocketTokens.Spacing.md),
+                        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(dest.icon, contentDescription = dest.label, tint = content, modifier = Modifier.size(20.dp))
+                        Icon(dest.icon, contentDescription = dest.label, tint = content, modifier = Modifier.size(PocketTokens.Icon.sm))
                         if (selected) {
                             Text(dest.label, color = content, style = MaterialTheme.typography.labelLarge)
                         }
@@ -397,19 +408,19 @@ fun HeroHeader(
         modifier = modifier
             .fillMaxWidth()
             .clip(ShapeHero)
-            .background(Brush.linearGradient(listOf(Color(0xFF262626), Color(0xFF121212))))
+            .background(Brush.linearGradient(listOf(HeroSurfaceStart, HeroSurfaceEnd)))
             .drawWithCache {
                 val glowCenter = Offset(size.width * 0.92f, size.height * 0.02f)
                 val glowRadius = size.width * 0.85f
                 val glowBrush = Brush.radialGradient(
-                    listOf(Color(0xFFC9CDD3).copy(alpha = 0.22f), Color.Transparent),
+                    listOf(HeroGlow.copy(alpha = 0.22f), Color.Transparent),
                     center = glowCenter,
                     radius = glowRadius,
                 )
                 val greyCenter = Offset(size.width * 0.02f, size.height * 1.02f)
                 val greyRadius = size.width * 0.7f
                 val greyBrush = Brush.radialGradient(
-                    listOf(Color(0xFF9AA0A6).copy(alpha = 0.14f), Color.Transparent),
+                    listOf(HeroGlowSecondary.copy(alpha = 0.14f), Color.Transparent),
                     center = greyCenter,
                     radius = greyRadius,
                 )
@@ -418,25 +429,25 @@ fun HeroHeader(
                     drawCircle(brush = greyBrush, radius = greyRadius, center = greyCenter)
                 }
             }
-            .border(1.dp, Color(0xFFC9CDD3).copy(alpha = 0.24f), ShapeHero)
-            .padding(16.dp),
+            .border(PocketTokens.Stroke.hairline, HeroGlow.copy(alpha = 0.24f), ShapeHero)
+            .padding(PocketTokens.Spacing.lg),
     ) {
         Text(
             ">_",
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = PocketTokens.Spacing.xs),
             style = TextStyle(
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
-                fontSize = 64.sp,
+                fontSize = PocketTokens.Text.heroWatermark,
             ),
             color = Color.White.copy(alpha = 0.05f),
         )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
             Text(
                 title,
                 style = MaterialTheme.typography.displaySmall.copy(
-                    brush = Brush.linearGradient(listOf(Color(0xFFF2F2F2), Color(0xFFC9CDD3))),
-                    letterSpacing = 0.4.sp,
+                    brush = Brush.linearGradient(listOf(HeroTitleStart, HeroGlow)),
+                    letterSpacing = PocketTokens.Text.heroTracking,
                 ),
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -444,7 +455,7 @@ fun HeroHeader(
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFB9B9C6),
+                color = HeroSubtitle,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
@@ -461,22 +472,22 @@ fun HeroHeader(
 fun HeroStat(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(PocketTokens.Radius.shapeMd)
             .background(Color.White.copy(alpha = 0.07f))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .border(PocketTokens.Stroke.hairline, Color.White.copy(alpha = 0.08f), PocketTokens.Radius.shapeMd)
+            .padding(horizontal = PocketTokens.Spacing.md, vertical = PocketTokens.Spacing.sm),
     ) {
         Text(
             value,
             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-            color = Color(0xFFF3F3F7),
+            color = HeroStatValue,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0x99FFFFFF),
+            color = HeroStatLabel,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
@@ -517,9 +528,9 @@ fun Sparkline(
                 ),
             )
         }
-        drawPath(line, color = color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(line, color = color, style = Stroke(width = PocketTokens.Stroke.chartLine.toPx(), cap = StrokeCap.Round))
         if (showEndDot) {
-            drawCircle(color, radius = 3.dp.toPx(), center = Offset(size.width, y(history.last())))
+            drawCircle(color, radius = PocketTokens.Size.chartDot.toPx(), center = Offset(size.width, y(history.last())))
         }
     }
 }
@@ -529,8 +540,8 @@ fun StatPill(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, ShapeChip)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = PocketTokens.Spacing.lg, vertical = PocketTokens.Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xxs),
     ) {
         Text(
             value,
@@ -558,7 +569,7 @@ fun SpecChip(text: String, modifier: Modifier = Modifier) {
     ) {
         Text(
             text,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = PocketTokens.Spacing.md, vertical = PocketTokens.Spacing.xs),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -579,12 +590,12 @@ fun MeterBar(
 ) {
     val animated by animateFloatAsState(
         targetValue = fraction.coerceIn(0f, 1f),
-        animationSpec = tween(600),
+        animationSpec = tween(PocketTokens.Motion.progressMs),
         label = "meterBar",
     )
     LinearProgressIndicator(
         progress = { animated },
-        modifier = modifier.fillMaxWidth().height(6.dp),
+        modifier = modifier.fillMaxWidth().height(PocketTokens.Size.progressTrack),
         color = color,
         trackColor = MaterialTheme.colorScheme.surface,
         strokeCap = StrokeCap.Round,
@@ -597,13 +608,13 @@ fun UsageBar(usedBytes: Long, totalGb: Int, modifier: Modifier = Modifier) {
     val fraction = if (totalBytes > 0) (usedBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
     val animated by animateFloatAsState(
         targetValue = fraction,
-        animationSpec = tween(600),
+        animationSpec = tween(PocketTokens.Motion.progressMs),
         label = "usageBar",
     )
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xs)) {
         LinearProgressIndicator(
             progress = { animated },
-            modifier = Modifier.fillMaxWidth().height(6.dp),
+            modifier = Modifier.fillMaxWidth().height(PocketTokens.Size.progressTrack),
             color = if (fraction > 0.9f) Danger else MaterialTheme.colorScheme.primary,
             trackColor = MaterialTheme.colorScheme.surface,
             strokeCap = StrokeCap.Round,
@@ -628,31 +639,31 @@ fun EmptyState(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(24.dp),
+        modifier = modifier.fillMaxWidth().padding(PocketTokens.Spacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Box(
                 modifier = Modifier
-                    .size(112.dp)
+                    .size(PocketTokens.Size.emptyRingOuter)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.05f), CircleShape),
             )
             Box(
                 modifier = Modifier
-                    .size(88.dp)
+                    .size(PocketTokens.Size.emptyRingMid)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), CircleShape),
             )
             Box(
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(PocketTokens.Size.emptyRingInner)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh, ShapeHero),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     icon,
                     contentDescription = null,
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(PocketTokens.Icon.lg),
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -682,7 +693,7 @@ fun ReadinessBanner(
         title = "执行环境",
         subtitle = if (ready) "已就绪，可以启动虚拟机" else "尚未就绪，先看看下面的说明",
         headerEnd = {
-            IconButton(onClick = onToggle, modifier = Modifier.size(28.dp)) {
+            IconButton(onClick = onToggle, modifier = Modifier.size(PocketTokens.Size.iconButton)) {
                 Icon(
                     if (expanded) PocketVmIcons.ExpandLess else PocketVmIcons.ExpandMore,
                     contentDescription = if (expanded) "收起" else "展开",

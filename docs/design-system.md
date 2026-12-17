@@ -105,5 +105,6 @@ SSH 等宽输出 12sp。
 - [x] `NavTransitions`、旧形状常量接令牌
 - [x] `SectionCard` / `CollapsibleSection` 令牌化 + 分类图标块
 - [x] 样板页：执行环境页（EnvironmentScreen）
-- [ ] VM 列表页、详情页、控制台、配置、向导、关于页逐页迁移
-- [ ] Components.kt 12 处硬编码颜色并入主题
+- [x] VM 列表/详情/关于、控制台四 Tab/快照、配置/连接、诊断中心/诊断 Tab/创建向导逐页迁移（2026-12-18，全 UI `.dp`/`tween(ms)`/`.sp` 字面量清零，令牌定义处除外）
+- [x] Components.kt 12 处硬编码颜色并入主题（状态色变体与 Hero 玻璃色，2026-12-18）
+- [ ] 各页 SectionCard 分类图标块全面铺开（样板页已用，其余页待逐页挑图标）
