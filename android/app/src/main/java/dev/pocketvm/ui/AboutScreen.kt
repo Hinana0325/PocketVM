@@ -10,8 +10,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import dev.pocketvm.BuildConfig
+import dev.pocketvm.ui.theme.PocketTokens
 
 @Composable
 fun AboutScreen(
@@ -20,8 +20,8 @@ fun AboutScreen(
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(PocketTokens.Spacing.pageHorizontal),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         item {
             HeroHeader(
@@ -39,7 +39,7 @@ fun AboutScreen(
         }
         item {
             SectionCard(title = "怎么用", subtitle = "三步跑起 Windows") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Text(
                         "1. 在「环境」页确认执行层已就绪。",
                         style = MaterialTheme.typography.bodySmall,
@@ -60,7 +60,7 @@ fun AboutScreen(
         }
         item {
             SectionCard(title = "Windows 引导要点", subtitle = "从 CD 启动但卡在固件进度条") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Text(
                         "部分机型（如骁龙 8 Gen3）上 QEMU 的 USB 栈会直接崩溃（SIGILL），光驱和 USB 输入都受影响。",
                         style = MaterialTheme.typography.bodySmall,
@@ -78,7 +78,7 @@ fun AboutScreen(
         }
         item {
             SectionCard(title = "Windows 安装配方", subtitle = "社区多份独立教程验证过的组合") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Text(
                         "1. 镜像选 Windows 11 ARM64 Insider 22589 或更新的可用版本（25226 已知必坏：启动即未处理异常）；" +
                             "Win11 的 TPM 检查用 Shift+F10 打开命令提示符，以注册表 LabConfig 绕过。",
@@ -124,7 +124,7 @@ fun AboutScreen(
         }
         item {
             SectionCard(title = "需要知道", subtitle = "避免踩坑") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Text(
                         "· 不需要 Root，但 QEMU 执行层须作为 lib*.so 打包进应用。",
                         style = MaterialTheme.typography.bodySmall,

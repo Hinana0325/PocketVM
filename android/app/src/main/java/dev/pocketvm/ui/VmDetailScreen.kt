@@ -28,12 +28,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pocketvm.core.model.LaunchMode
 import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.core.model.VmPlatform
 import dev.pocketvm.core.model.VmRuntimeState
+import dev.pocketvm.ui.theme.PocketTokens
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -132,8 +132,8 @@ fun VmDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(PocketTokens.Spacing.pageHorizontal),
+            verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
         ) {
             SectionCard(title = "基本信息") {
                 KeyValueRow("平台", vm.platform.label)
@@ -157,7 +157,7 @@ fun VmDetailScreen(
             }
 
             SectionCard(title = "快捷操作") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Button(
                         onClick = if (running) onStop else onStart,
                         enabled = !state.busy &&
@@ -294,7 +294,7 @@ private fun DetailEntry(label: String, summary: String, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .padding(vertical = 10.dp),
+            .padding(vertical = PocketTokens.Spacing.md),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -58,6 +58,16 @@
   行最小高度 52dp。
 - 颜色：默认 `onSurfaceVariant`，选中/强调 `onSurface`，状态语义才上色。
 
+### 组件尺寸 `PocketTokens.Size` / 阴影 / 阶梯外字号
+
+间距阶梯表达不了的固定尺寸收口在 `Size`：状态点 6、进度轨道 6、
+按钮高 48/56/32、图标按钮 28、大图标块 40、折线图 32、FAB 底部留白 120、
+诊断标签列 52/44、SSH 端口框 104、画面占位 168、日志/串口/SSH 面板
+360/220/280、原始快照上限 240、空状态圆环 112/88/64。数值沿用迁移前
+布局，不借迁移改版式。阴影 `Elevation`：resting 8 / pressed 12 /
+floating 14。阶梯外字号 `Text`：Hero 水印 64sp、Hero 字距 0.4sp、
+SSH 等宽输出 12sp。
+
 ### 动效 `PocketTokens.Motion`
 
 | 令牌 | 值 | 用途 |
@@ -67,6 +77,7 @@
 | expandMs | 220 | 展开/收起、高度变化 |
 | stateMs | 300 | 状态色、指示器切换 |
 | progressMs | 600 | 进度条数值 |
+| pulseMs | 900 | 状态点呼吸脉冲半周期 |
 
 曲线：标准 `FastOutSlowInEasing`；展开/收起用强调曲线
 `CubicBezier(0.2, 0, 0, 1)`。页面转场统一走 `NavTransitions`，
