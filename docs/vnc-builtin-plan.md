@@ -1,6 +1,6 @@
 # 内置 VNC 画面方案
 
-> 状态：调研完成，待实现。2026-12-18。
+> 状态：阶段 1 已实现（feat/builtin-vnc 分支，待真机验收）；阶段 2/3 待做。2026-12-18。
 > 背景：VNC 现靠外部客户端连 `127.0.0.1:5900+d`（局域网已下线，D1=B），
 > 键盘输入不可控（issue #4：吞字/错位）。目标：App 内画面 + 触控映射 +
 > 软键盘 + 按键面板一体，输入链路全在自己手里。
@@ -58,7 +58,17 @@
 
 ## 4. 分阶段计划
 
-### 阶段 1：最小可用（画面 + 触控 + 软键盘）
+### 阶段 1：最小可用（画面 + 触控 + 软键盘）——已实现，待真机验收
+
+实现落点：`runtime/vnc/`（RfbProtocol 纯函数 / RfbDecoders / RfbClient，
+无 Android 依赖）+ `ui/VncConsoleTab.kt`（控制台「画面」Tab）。
+已覆盖：RFB 3.8 握手、None/VNC 密码、ZRLE/Hextile/CopyRect/Raw 解码、
+DesktopSize 改尺寸、增量更新循环、等比黑边显示、绝对定位触控
+（点按/拖动=左键）、软键盘逐字 keysym（Shift 字符自动组合、退格哨兵、
+组词中不发送）。协议层/解码/假服务端集成有 JVM 单测。
+边界：右键/滚轮/修饰键面板/双指缩放是阶段 2；剪贴板阶段 3；
+中文逐字走 Unicode keysym，QEMU usb-kbd 键表大概率丢弃，阶段 1 以
+ASCII 为准；多客户端共享（shared=1）与真机帧率/CPU 影响未验证。
 
 - RFB 3.8 握手、安全 None/密码、ServerInit、SetPixelFormat（32bpp）、
   SetEncodings（ZRLE、Hextile、CopyRect、Raw、DesktopSize 伪编码）。
