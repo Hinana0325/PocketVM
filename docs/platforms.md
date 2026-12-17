@@ -1,0 +1,88 @@
+# 平台支持
+
+各平台在 PocketVM 里的状态与做法。Windows 装机配方是社区验证路径；
+Android、iOS 与 Wear OS 的结论是实测记录，不等于「已支持」。
+阶段与优先级见 [roadmap.md](roadmap.md)，iOS 执行层构建细节见
+[inferno-android.md](inferno-android.md)。
+
+## 装 Windows 11 ARM64（社区验证路径）
+
+这条链路综合了 dariaphoebe、richliu、sekin 三份独立教程在 `virt` 平台上装 Win11
+ARM64 的一致结论，PocketVM 的默认配置与回退逻辑就是按它搭的：
+
+1. **磁盘用 NVMe**（安装程序自带 `stornvme`），**光驱默认「自动」**：先走 USB
+   （edk2 与 WinPE 都支持的唯一总线），被 SIGILL 杀死后自动整体回退
+   virtio-scsi + virtio 输入，并记住这个选择。
+2. **显示用 ramfb**（编辑页 → 引导相关 → 显示设备）。virtio-gpu 的驱动交接会让
+   QEMU 清空显示输出（`ui/console.c dpy_gfx_replace_surface`），安装途中出现
+   「Display output is not active.」占位画面；ramfb 没有这个交接，是社区安装
+   Windows ARM64 的一致选择。   代价是固定 800x600——固件界面按 **F10** 进 Setup
+   把首选分辨率改成 1024x768，设置写入 vars.fd，重启保留。ramfb 的重绘不完整会留下
+   残影，这是已知问题，忽略即可（装好驱动后再切回 virtio-gpu）。
+3. **镜像版本**：**22589 可用，25226 已知必坏**（启动即未处理异常）。
+4. **驱动盘**：回退到 virtio-scsi 后，WinPE 读不到 virtio-scsi 上的
+   `install.wim`，挂一张 virtio-win ISO 作驱动盘（AHCI 总线，WinPE 的 `storahci`
+   能读它），在 WinPE「加载驱动」里进 `驱动盘盘符 → vioscsi → w11 → ARM64`
+   （认准含 `vioscsi.inf` 的目录）。**挂驱动盘时安装 ISO 只走 virtio-scsi**：
+   Windows 无法同时配置两个 ISO 设备，同挂必冻结（richliu 实测）——若加载驱动
+   失败，卸掉驱动盘重启，安装 ISO 会恢复 AHCI 副本，无需任何 virtio 驱动即可读盘。
+5. **安装假死**：`Getting ready` 超过 10 分钟不动、或看门狗 BSOD，直接重启，
+   TCG 下这是常态；提示 `Windows installation cannot proceed` 时
+   Shift+F10 → `regedit` → `HKLM\SYSTEM\Setup\Status\ChildCompletion\Setup`
+   改成 3 → 重启。
+6. **签名**：首次设置（国家/键盘）界面 Shift+F10 开命令提示符，执行
+   `bcdedit /set TESTSIGNING ON`——virtio 驱动虽然带签名，不开这项照样装不上。
+7. **进桌面后**：从驱动盘把 NetKVM / viostor / vioscsi / viogpudo 的 `.inf`
+   （`w11\ARM64` 目录）右键安装；遇签名提示先把 `cert` 目录里的证书装进
+   「受信任的发布者」。之后可把显示切回 virtio-gpu（1280x800）。
+8. **TPM 2.0**：`main` 已有软件 TPM 阶段 2（swtpm 0.10.2 进程管理 + 自编开 TPM2 的
+   edk2 2026.08 固件为默认，见 [third-party-sources.md](third-party-sources.md)），
+   但属未发版改动、真机验证待做；用 0.11.0 发布版装机时 QEMU 不模拟 TPM，原版
+   Win11 会停在「这台电脑无法运行 Windows 11」，Shift+F10 + 注册表 `LabConfig`
+   绕过（或换 Win10 ARM64）。
+9. **容量与内存**：Win11 要求 64 GB 起，建议 128 GB；内存低于 4096 MB 时
+   安装程序展开镜像容易失败。
+
+## Android（ARM64）镜像
+
+「新建虚拟机 → 平台 → Android（ARM64）」后导入一份**可 UEFI 启动的 arm64 Android 磁盘镜像**（`.img` / `.qcow2`）。应用只是把镜像复制到 `vms/<id>/disk.qcow2`，启动时按 qcow2 魔数判断格式，固定 `virtio-gpu`、关闭光驱、内存 4 GB 起。
+
+- 镜像必须自带引导链（UEFI 或 Android 自己的 boot 分区）；单独一份 GSI `system.img` 不能直接启动，GSI 组件拼装仍在实验阶段。
+- Android 首次启动会格式化 userdata，耗时比 Linux 长；建议先用小分辨率、4 GB 内存试。
+- 没有导入镜像时启动会被拦下，不会创建空盘。
+
+**GSI 组件拼装（实验）**：导入 kernel/ramdisk/system/vendor，sparse 自动展开，拼 GPT
+物理分区盘并转 qcow2，已在 App 内落地（单测过）。主机 QEMU 实验已打通首阶段到
+zygote（根因是 GPT `PARTNAME` 与 fstab 的 `vdaN` 对不上，用
+`androidboot.partition_map` 自映射解决），但 SurfaceFlinger 仍 SIGABRT 循环、
+**未到 `boot_completed`**，且未在产品链路验证。不要写成「Android 已经能启动」；
+细节见 [roadmap.md](roadmap.md) 与 [../AGENTS.md](../AGENTS.md) 的 Android 机型一节。
+
+Wear OS 方面见下文专节。
+
+## iOS（iPhone 11）
+
+走第二个执行层 ChefKiss Inferno（QEMU 10.0.2 fork）的 `t8030` 机型，直接加载
+kernelcache/DeviceTree，7 个 NVMe namespace。iOS 资源（kernelcache / DeviceTree /
+SEP / trustcache / ticket / nvram / nvme.1–7）受 Apple 版权约束，**不进仓库、不进
+APK**，由用户在编辑页导入还原包 zip，落在 `vms/<id>/apple/`。构建细节、源码修改
+与已知限制见 [inferno-android.md](inferno-android.md)。
+
+现状（2026-11-12 复核）：启动命令与官方 `iphone_startup.sh` 逐字对齐；真机稳定卡在
+`panic(... userspace panic: boot task failure: data-protection - exited due to exit(2))`，
+根因是旧 restore 镜像与最新 Inferno 的 chip-id 补丁不兼容、数据卷打不开。App 侧修不了，
+正路是最新代码重新 restore（companion + idevicerestore + 14.0b5 IPSW）+
+InfernoFSPatcher。**不要写成「iOS 已经能启动」。**
+
+## Wear OS 研究结论（2026-10-28，实测，未提供机型）
+
+- **watchOS 不可行**：Inferno 只模拟 iPhone 11（A13 / t8030），Apple Watch 的 S 系列
+  SoC 与外设没有开源模拟方案。
+- **Wear OS 3**（`system-images;android-30;android-wear;arm64-v8a`）在 QEMU `virt`
+  上能进 Android second stage（ueventd、SELinux、`/system` 与 `/vendor` 挂载、apexd、
+  SurfaceFlinger 启动，virtio-gpu 的 DRM 驱动初始化成功），但**卡在 vendor 图形 HAL**：
+  只有 goldfish/ranchu 实现，缺 drm_hwcomposer / minigbm / 软件合成器，
+  SurfaceFlinger 与 zygote 崩溃循环。内核 5.4.86 只支持 GICv2，须 `-M virt -cpu cortex-a57`。
+- 要真正显示需移植 Android 图形栈（minigbm + drm_hwcomposer + 软件 GL，或把 goldfish
+  设备搬进 QEMU），是多天的平台级工程，不是 App 侧能解决的，所以暂未提供手表机型。
+

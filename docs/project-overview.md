@@ -65,6 +65,8 @@ flowchart TD
 
 ## 支持的平台
 
+各平台做法与限制详见 [platforms.md](platforms.md)；版本历史与验证状态见 [changelog.md](changelog.md)。
+
 | 平台 | 执行层 | 状态 |
 |------|--------|------|
 | **Windows / Linux ARM64** | `libqemu-system-aarch64.so`（QEMU 11.1.2 + edk2） | ✅ Win11 已到桌面 |

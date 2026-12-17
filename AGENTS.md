@@ -2,6 +2,12 @@
 
 PocketVM：在未 Root 的 arm64 Android 手机上用 QEMU TCG 跑 Windows ARM64。Kotlin/Compose 只做配置、状态与进程监督，QEMU 是独立进程——崩溃不该带走 UI。分层与 ADR 见 `docs/architecture.md`，错误码含义见 `docs/troubleshooting.md`。
 
+## 当前状态与文档地图
+
+- 当前发布版 `0.11.0-qemu11.1.2-edk2026.08`（versionCode 58，2026-11-12 发布）；Win11 已真机到桌面。`main` 另有未发版改动（TPM 2.0 阶段 2、调试接口、多机同跑、VM 复制、快照、qcow2 ⇄ raw 转换等），真机验证待做。版本历史与验证结论单点存放在 `docs/changelog.md`，不要在别处复制一份。
+- **技术栈规则**：凡有官方（Google/JetBrains）方案的地方一律用官方的，不用自写替代品。例外只有 QEMU 11.1.2 + edk2（Android 没有官方虚拟化接口）和 JSch（没有官方 SSH 库）。
+- 平台状态与装机配方见 `docs/platforms.md`；项目全景见 `docs/project-overview.md`；阶段与版本节奏见 `docs/roadmap.md`；优化进度见 `docs/optimization-plan.md`。README 只留入口与索引，细节进对应文档、事实单点存放。
+
 ## 硬约束（动手前先读）
 
 - `android/app/build.gradle.kts` 必须保留 `jniLibs.useLegacyPackaging = true`。Android 10+ 的 W^X 只允许从 `nativeLibraryDir` 执行文件，so 不解压到磁盘就无法 exec；没了这个开关整套启动链就断了。
@@ -109,7 +115,7 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 
 ## 依赖注入与定时任务（P3，2026-11-12，未验证）
 
-- **Hilt 2.59.1 + androidx.hilt 1.3.0**。手写的 AppContainer 已删，依赖图由 Hilt 在编译期生成：`@HiltAndroidApp`（PocketVmApp）、`@AndroidEntryPoint`（MainActivity）、`@HiltViewModel`（VmViewModel，构造函数注入全部依赖）、`@HiltViewModel(assistedFactory=…)` + `@AssistedInject`（CreateVmViewModel——Hilt 不能直接注入另一个 ViewModel，vm 用 @Assisted 在 PocketVmRoot 的 `hiltViewModel { factory -> factory.create(vm) }` 里传）、`@Module`（di/AppModule，只放构造函数注入不够用的两处：Room databaseBuilder、NetworkMonitor 建完要 start）。其余依赖直接在类上写 `@Inject constructor`；VmSession 是 `@Singleton`（同时只能跑一台 VM，全局唯一是硬要求）。版本选择：2.57 解开 Kotlinx Metadata 支持 Kotlin 2.2.0，2.57.1/2.57.2 修了 Gradle 插件在 Gradle 9.0.0 上的 transform 注册与 AGP 检测，**但 2.57.2 在 AGP 9.1.1 上应用即失败（“Android BaseExtension not found”，dagger#4944）**，2026-11-12 升到 2.59.1（要求 AGP 9.0+）；androidx.hilt 用 1.3.0——**1.4.0 要求 AGP 9.2.0+（官方 release notes：Compose compileSdk 升到 37），本项目 AGP 9.1.1 不能用**，与 P0 的 navigation 2.10.2 是同一个坑；1.3.0 起 `hiltViewModel()` 搬到 `hilt-lifecycle-viewmodel-compose`（包名 `androidx.hilt.lifecycle.viewmodel.compose`）。代码生成走 KSP，与 Room 共用 KSP 2.2.10-2.0.2。
+- **Hilt 2.59.1 + androidx.hilt 1.3.0**。手写的 AppContainer 已删，依赖图由 Hilt 在编译期生成：`@HiltAndroidApp`（PocketVmApp）、`@AndroidEntryPoint`（MainActivity）、`@HiltViewModel`（VmViewModel，构造函数注入全部依赖）、`@HiltViewModel(assistedFactory=…)` + `@AssistedInject`（CreateVmViewModel——Hilt 不能直接注入另一个 ViewModel，vm 用 @Assisted 在 PocketVmRoot 的 `hiltViewModel { factory -> factory.create(vm) }` 里传）、`@Module`（di/AppModule，只放构造函数注入不够用的两处：Room databaseBuilder、NetworkMonitor 建完要 start）。其余依赖直接在类上写 `@Inject constructor`；`VmSessionHost` 是 `@Singleton`，按 vmId 持有多个 `VmSession`（多机同跑第一版）。版本选择：2.57 解开 Kotlinx Metadata 支持 Kotlin 2.2.0，2.57.1/2.57.2 修了 Gradle 插件在 Gradle 9.0.0 上的 transform 注册与 AGP 检测，**但 2.57.2 在 AGP 9.1.1 上应用即失败（“Android BaseExtension not found”，dagger#4944）**，2026-11-12 升到 2.59.1（要求 AGP 9.0+）；androidx.hilt 用 1.3.0——**1.4.0 要求 AGP 9.2.0+（官方 release notes：Compose compileSdk 升到 37），本项目 AGP 9.1.1 不能用**，与 P0 的 navigation 2.10.2 是同一个坑；1.3.0 起 `hiltViewModel()` 搬到 `hilt-lifecycle-viewmodel-compose`（包名 `androidx.hilt.lifecycle.viewmodel.compose`）。代码生成走 KSP，与 Room 共用 KSP 2.2.10-2.0.2。
 - **VmKeepAliveService 没进 Hilt**：它没有可注入的依赖（只用系统服务），加 `@AndroidEntryPoint` 是空转，不加。
 - **WorkManager 2.12.0**（最新稳定版，2026-09-23；2.12.0 起 minSdk 24，本项目 minSdk 30 不受影响）。只迁了一个任务：**日志清理**（`work/LogCleanupWorker`，每天一次，`setRequiresBatteryNotLow(true)`，KEEP）：删 `vms/<id>/logs/` 里 90 天前、且不在最近 20 次里的旧运行日志组（整组删），顺带清中断导入留下的 `*.part` / `*.tmp`（24 小时没动过）；绝不碰磁盘、vars.fd、config.json、镜像库、固件、AgentFeed、QMP socket。清理逻辑是纯函数（`LogCleanup.planRunSets` / `planTempFiles`），有纯 JVM 测试 `LogCleanupPolicyTest`；Worker 本身（@HiltWorker，注入 VmStorageLayout）与调度（`LogCleanupScheduler.enqueue`，PocketVmApp.onCreate 里排队一次）要真机验证。配置走 Hilt 的 HiltWorkerFactory：manifest 里用 `tools:node="remove"` 关掉 WorkManager 默认的 androidx.startup 初始化，PocketVmApp 实现 `Configuration.Provider`。
 - **没迁的（有意为之）**：VmSession 的健康/性能采样（5 秒/7 秒）、VmViewModel 的 1 秒日志轮询、控制台与诊断页的轮询——全是「VM 在跑 / 页面可见时才有意义」的实时循环，WorkManager 的可延后、能杀进程重跑的语义与它们完全不合，动了就是错。AgentFeed 与看门狗日志的轮转是写时单文件轮转（`.1`），有界，不用定时任务。导入复制、SSH 会话是用户当场发起的前台操作，不进 WorkManager。
