@@ -86,8 +86,8 @@ private const val SERIAL_HEIGHT_DP = 220
  * 颜色只用 MaterialTheme.colorScheme（灰白主题），不用 Stitch 的深色 Titanium Slate。
  *
  * 几个 Stitch 里的假东西在这里是诚实版，原因写在对应位置：
- * - PocketVM 没有内置 VNC 画面渲染，「桌面预览」只是一个说明占位 + 外部客户端连接信息，
- *   绝不画假的 Windows 桌面或任务管理器。
+ * - 内置 VNC 画面在「画面」Tab（自研 RFB 客户端，阶段 1）；概览页不画假的
+ *   Windows 桌面或任务管理器，外部客户端连接信息仍保留。
  * - 显示是 VNC（RFB 3.8，127.0.0.1），不是 Spice；QEMU 11.1.2 TCG，没有分辨率/帧率/延迟数据。
  * - 没有温度、功耗、ZRAM 数据，没有重启与快照功能——都没有画出来或写了说明。
  */
@@ -224,18 +224,24 @@ fun ConsoleScreen(
             Tab(
                 selected = tab == 1,
                 onClick = { tab = 1 },
-                icon = { Icon(PocketVmIcons.Article, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                text = { Text("日志") },
+                icon = { Icon(PocketVmIcons.Tv, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                text = { Text("画面") },
             )
             Tab(
                 selected = tab == 2,
                 onClick = { tab = 2 },
-                icon = { Icon(PocketVmIcons.Speed, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                text = { Text("性能") },
+                icon = { Icon(PocketVmIcons.Article, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                text = { Text("日志") },
             )
             Tab(
                 selected = tab == 3,
                 onClick = { tab = 3 },
+                icon = { Icon(PocketVmIcons.Speed, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                text = { Text("性能") },
+            )
+            Tab(
+                selected = tab == 4,
+                onClick = { tab = 4 },
                 icon = { Icon(PocketVmIcons.Terminal, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 text = { Text("SSH") },
             )
@@ -277,13 +283,18 @@ fun ConsoleScreen(
                     clipboard.setText(AnnotatedString(errorReport(runtime, consoleLog.log)))
                     copiedError = true
                 },
-                onOpenLogs = { tab = 1 },
-                onOpenPerformance = { tab = 2 },
-                onOpenSsh = { tab = 3 },
+                onOpenLogs = { tab = 2 },
+                onOpenPerformance = { tab = 3 },
+                onOpenSsh = { tab = 4 },
                 onOpenDiagnostics = onOpenDiagnostics,
                 onOpenConnection = onOpenConnection,
             )
-            1 -> LogsTab(
+            1 -> VncConsoleTab(
+                vm = vm,
+                running = running,
+                vncPort = liveRunning?.vncPort ?: vm.vncPort,
+            )
+            2 -> LogsTab(
                 state = state,
                 vm = vm,
                 consoleLog = consoleLog,
@@ -296,13 +307,13 @@ fun ConsoleScreen(
                 onToggleFollow = { followLog = !followLog },
                 onSerialSend = onSerialSend,
             )
-            2 -> PerformanceTab(
+            3 -> PerformanceTab(
                 state = state,
                 vmId = vm.id,
                 metricsByVmFlow = metricsByVmFlow,
                 running = running,
             )
-            3 -> SshTab(
+            4 -> SshTab(
                 state = state,
                 vm = vm,
                 running = running,
@@ -321,8 +332,8 @@ fun ConsoleScreen(
 
         // Stitch 的底部吸底操作栏：主操作是启动/停止，次操作是导出诊断包。
         // 「停止」就是真关机（QEMU 进程退出），不是 Stitch 写的「断开连接」——
-        // 虚拟机不会在后台继续跑；「全屏沉浸视窗」没有对应物，本应用不内置
-        // VNC 画面，无画面可全屏，所以不画这个按钮。
+        // 虚拟机不会在后台继续跑；「全屏沉浸视窗」没有对应物，内置画面在
+        // 「画面」Tab，所以不画这个按钮。
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
