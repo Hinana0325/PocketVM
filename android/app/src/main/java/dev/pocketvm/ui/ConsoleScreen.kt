@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -60,8 +59,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.pocketvm.core.model.DisplayDevice
 import dev.pocketvm.core.model.LaunchMode
 import dev.pocketvm.core.model.VmConfig
@@ -72,11 +69,10 @@ import dev.pocketvm.ui.theme.Danger
 import dev.pocketvm.ui.theme.Success
 import dev.pocketvm.runtime.SshState
 import dev.pocketvm.ui.theme.MonoTextStyle
+import dev.pocketvm.ui.theme.PocketTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
-private const val LOG_HEIGHT_DP = 360
-private const val SERIAL_HEIGHT_DP = 220
 
 /**
  * 运行中虚拟机的控制台（Stitch 布局重写）。
@@ -86,8 +82,8 @@ private const val SERIAL_HEIGHT_DP = 220
  * 颜色只用 MaterialTheme.colorScheme（灰白主题），不用 Stitch 的深色 Titanium Slate。
  *
  * 几个 Stitch 里的假东西在这里是诚实版，原因写在对应位置：
- * - PocketVM 没有内置 VNC 画面渲染，「桌面预览」只是一个说明占位 + 外部客户端连接信息，
- *   绝不画假的 Windows 桌面或任务管理器。
+ * - 内置 VNC 画面在「画面」Tab（自研 RFB 客户端，阶段 1）；概览页不画假的
+ *   Windows 桌面或任务管理器，外部客户端连接信息仍保留。
  * - 显示是 VNC（RFB 3.8，127.0.0.1），不是 Spice；QEMU 11.1.2 TCG，没有分辨率/帧率/延迟数据。
  * - 没有温度、功耗、ZRAM 数据，没有重启与快照功能——都没有画出来或写了说明。
  */
@@ -100,7 +96,7 @@ fun ConsoleScreen(
     /** 每秒性能采样；只由性能页/遥测卡按需收集，不进入根 UiState。 */
     metricsByVmFlow: StateFlow<Map<String, dev.pocketvm.diagnostics.VmMetrics?>>,
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(0.dp),
+    contentPadding: PaddingValues = PaddingValues(PocketTokens.Spacing.none),
     onStart: () -> Unit,
     onStop: () -> Unit,
     onRefresh: () -> Unit,
@@ -218,25 +214,31 @@ fun ConsoleScreen(
             Tab(
                 selected = tab == 0,
                 onClick = { tab = 0 },
-                icon = { Icon(PocketVmIcons.Dashboard, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                icon = { Icon(PocketVmIcons.Dashboard, contentDescription = null, modifier = Modifier.size(PocketTokens.Icon.sm)) },
                 text = { Text("概览") },
             )
             Tab(
                 selected = tab == 1,
                 onClick = { tab = 1 },
-                icon = { Icon(PocketVmIcons.Article, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                text = { Text("日志") },
+                icon = { Icon(PocketVmIcons.Tv, contentDescription = null, modifier = Modifier.size(PocketTokens.Icon.sm)) },
+                text = { Text("画面") },
             )
             Tab(
                 selected = tab == 2,
                 onClick = { tab = 2 },
-                icon = { Icon(PocketVmIcons.Speed, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                text = { Text("性能") },
+                icon = { Icon(PocketVmIcons.Article, contentDescription = null, modifier = Modifier.size(PocketTokens.Icon.sm)) },
+                text = { Text("日志") },
             )
             Tab(
                 selected = tab == 3,
                 onClick = { tab = 3 },
-                icon = { Icon(PocketVmIcons.Terminal, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                icon = { Icon(PocketVmIcons.Speed, contentDescription = null, modifier = Modifier.size(PocketTokens.Icon.sm)) },
+                text = { Text("性能") },
+            )
+            Tab(
+                selected = tab == 4,
+                onClick = { tab = 4 },
+                icon = { Icon(PocketVmIcons.Terminal, contentDescription = null, modifier = Modifier.size(PocketTokens.Icon.sm)) },
                 text = { Text("SSH") },
             )
         }
@@ -244,8 +246,8 @@ fun ConsoleScreen(
         AnimatedContent(
             targetState = tab,
             transitionSpec = {
-                (fadeIn(tween(200)) + scaleIn(initialScale = 0.98f))
-                    .togetherWith(fadeOut(tween(120)))
+                (fadeIn(tween(PocketTokens.Motion.expandMs)) + scaleIn(initialScale = 0.98f))
+                    .togetherWith(fadeOut(tween(PocketTokens.Motion.pageExitMs)))
             },
             label = "consoleTab",
             modifier = Modifier.weight(1f),
@@ -277,13 +279,18 @@ fun ConsoleScreen(
                     clipboard.setText(AnnotatedString(errorReport(runtime, consoleLog.log)))
                     copiedError = true
                 },
-                onOpenLogs = { tab = 1 },
-                onOpenPerformance = { tab = 2 },
-                onOpenSsh = { tab = 3 },
+                onOpenLogs = { tab = 2 },
+                onOpenPerformance = { tab = 3 },
+                onOpenSsh = { tab = 4 },
                 onOpenDiagnostics = onOpenDiagnostics,
                 onOpenConnection = onOpenConnection,
             )
-            1 -> LogsTab(
+            1 -> VncConsoleTab(
+                vm = vm,
+                running = running,
+                vncPort = liveRunning?.vncPort ?: vm.vncPort,
+            )
+            2 -> LogsTab(
                 state = state,
                 vm = vm,
                 consoleLog = consoleLog,
@@ -296,13 +303,13 @@ fun ConsoleScreen(
                 onToggleFollow = { followLog = !followLog },
                 onSerialSend = onSerialSend,
             )
-            2 -> PerformanceTab(
+            3 -> PerformanceTab(
                 state = state,
                 vmId = vm.id,
                 metricsByVmFlow = metricsByVmFlow,
                 running = running,
             )
-            3 -> SshTab(
+            4 -> SshTab(
                 state = state,
                 vm = vm,
                 running = running,
@@ -321,11 +328,11 @@ fun ConsoleScreen(
 
         // Stitch 的底部吸底操作栏：主操作是启动/停止，次操作是导出诊断包。
         // 「停止」就是真关机（QEMU 进程退出），不是 Stitch 写的「断开连接」——
-        // 虚拟机不会在后台继续跑；「全屏沉浸视窗」没有对应物，本应用不内置
-        // VNC 画面，无画面可全屏，所以不画这个按钮。
+        // 虚拟机不会在后台继续跑；「全屏沉浸视窗」没有对应物，内置画面在
+        // 「画面」Tab，所以不画这个按钮。
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = PocketTokens.Spacing.lg, vertical = PocketTokens.Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
         ) {
             Button(
                 onClick = if (running) onStop else onStart,
@@ -334,15 +341,15 @@ fun ConsoleScreen(
                     containerColor = if (running) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.primary,
                 ),
-                modifier = Modifier.weight(1f).height(48.dp),
+                modifier = Modifier.weight(1f).height(PocketTokens.Size.buttonHeight),
             ) {
                 Icon(
                     if (running) PocketVmIcons.Stop else Icons.Filled.PlayArrow,
                     contentDescription = null,
                 )
-                Text(if (running) "停止" else "启动", modifier = Modifier.padding(start = 6.dp))
+                Text(if (running) "停止" else "启动", modifier = Modifier.padding(start = PocketTokens.Spacing.sm))
             }
-            OutlinedButton(onClick = onExport, modifier = Modifier.weight(1f).height(48.dp)) {
+            OutlinedButton(onClick = onExport, modifier = Modifier.weight(1f).height(PocketTokens.Size.buttonHeight)) {
                 Text("导出诊断包")
             }
         }
@@ -377,12 +384,12 @@ private fun PerformanceTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(PocketTokens.Spacing.pageHorizontal),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         item {
             SectionCard(title = "CPU 占用", subtitle = "QEMU 进程 · 单核 = 100%") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Text(
                         text = "${metrics.cpuPercent.toInt()}%",
                         style = MaterialTheme.typography.headlineLarge,
@@ -390,7 +397,7 @@ private fun PerformanceTab(
                     )
                     Sparkline(
                         history = metrics.cpuHistory,
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().height(PocketTokens.Size.buttonHeight),
                     )
                     Text(
                         "超过 100% 是正常的：多线程 TCG 让 ${metrics.vcpuPercents.size.coerceAtLeast(1)} 个" +
@@ -405,9 +412,9 @@ private fun PerformanceTab(
         if (metrics.vcpuPercents.isNotEmpty()) {
             item {
                 SectionCard(title = "每 vCPU 占用", subtitle = "来自 QMP 线程信息") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                         metrics.vcpuPercents.forEachIndexed { index, percent ->
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xxs)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -434,7 +441,7 @@ private fun PerformanceTab(
             val phoneMb = state.deviceMemoryMb
             val rss = metrics.rssMb
             SectionCard(title = "内存", subtitle = "QEMU 进程常驻内存（RSS）") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     KeyValueRow("进程 RSS", rss?.let { "$it MB" } ?: "不可用")
                     if (rss != null && phoneMb > 0) {
                         MeterBar(fraction = rss.toFloat() / phoneMb.toFloat())
@@ -460,7 +467,7 @@ private fun PerformanceTab(
             val read = metrics.readMBs
             val write = metrics.writeMBs
             SectionCard(title = "磁盘 I/O", subtitle = "块层读到/写出的速率") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     KeyValueRow("读", read?.let(::formatRate) ?: "不可用")
                     KeyValueRow("写", write?.let(::formatRate) ?: "不可用")
                     Text(
@@ -583,8 +590,8 @@ private fun OverviewTab(
     )
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(PocketTokens.Spacing.pageHorizontal),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         if (showCdPrompt) {
             item {
@@ -607,7 +614,7 @@ private fun OverviewTab(
                             cdTappedAt = System.currentTimeMillis()
                             onGuestKey("ret", "Enter")
                         },
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        modifier = Modifier.fillMaxWidth().height(PocketTokens.Size.buttonHeightLarge),
                     ) {
                         Text("发送 Enter", style = MaterialTheme.typography.titleSmall)
                     }
@@ -698,7 +705,7 @@ private fun OverviewTab(
                     Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Button(
                         onClick = if (running) onStop else onStart,
                         enabled = !state.busy &&
@@ -713,7 +720,7 @@ private fun OverviewTab(
                             if (running) PocketVmIcons.Stop else Icons.Filled.PlayArrow,
                             contentDescription = null,
                         )
-                        Text(if (running) "停止" else "启动", modifier = Modifier.padding(start = 6.dp))
+                        Text(if (running) "停止" else "启动", modifier = Modifier.padding(start = PocketTokens.Spacing.sm))
                     }
                     OutlinedButton(onClick = onExport) { Text("导出诊断包") }
                 }
@@ -778,36 +785,36 @@ private fun OverviewTab(
                 title = "客户机按键",
                 subtitle = "手机 VNC 客户端没有方向键/功能键时，用这里发给客户机",
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     // Stitch 的输入工具栏：触控板模式、软键盘、Ctrl+Alt+Del、缩放。
                     // 触控板没有真实对应物（没有内置画面可触控），改成方向键盘；
                     // 软键盘对应文本输入（手机键盘键入后经 typeText 发给客户机）；
                     // Ctrl+Alt+Del 直接走组合键回调；缩放没有内置画面可缩放，已去掉。
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                         if (inputMode == 0) {
                             Button(
                                 onClick = { inputMode = 0 },
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(vertical = 6.dp),
+                                contentPadding = PaddingValues(vertical = PocketTokens.Spacing.sm),
                             ) { Text("方向键", style = MaterialTheme.typography.labelSmall) }
                         } else {
                             OutlinedButton(
                                 onClick = { inputMode = 0 },
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(vertical = 6.dp),
+                                contentPadding = PaddingValues(vertical = PocketTokens.Spacing.sm),
                             ) { Text("方向键", style = MaterialTheme.typography.labelSmall) }
                         }
                         if (inputMode == 1) {
                             Button(
                                 onClick = { inputMode = 1 },
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(vertical = 6.dp),
+                                contentPadding = PaddingValues(vertical = PocketTokens.Spacing.sm),
                             ) { Text("输入文本", style = MaterialTheme.typography.labelSmall) }
                         } else {
                             OutlinedButton(
                                 onClick = { inputMode = 1 },
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(vertical = 6.dp),
+                                contentPadding = PaddingValues(vertical = PocketTokens.Spacing.sm),
                             ) { Text("输入文本", style = MaterialTheme.typography.labelSmall) }
                         }
                         OutlinedButton(
@@ -817,11 +824,11 @@ private fun OverviewTab(
                             },
                             enabled = running,
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 6.dp),
+                            contentPadding = PaddingValues(vertical = PocketTokens.Spacing.sm),
                         ) { Text("Ctrl+Alt+Del", style = MaterialTheme.typography.labelSmall) }
                     }
                     if (inputMode == 0) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                             listOf("↑" to "up", "↓" to "down", "←" to "left", "→" to "right").forEach { (label, code) ->
                                 OutlinedButton(
                                     onClick = {
@@ -830,11 +837,11 @@ private fun OverviewTab(
                                     },
                                     enabled = running,
                                     modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(vertical = 6.dp),
+                                    contentPadding = PaddingValues(vertical = PocketTokens.Spacing.sm),
                                 ) { Text(label) }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                             listOf("Enter" to "ret", "Esc" to "esc", "Tab" to "tab", "空格" to "spc").forEach { (label, code) ->
                                 OutlinedButton(
                                     onClick = {
@@ -843,11 +850,11 @@ private fun OverviewTab(
                                     },
                                     enabled = running,
                                     modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(vertical = 6.dp),
+                                    contentPadding = PaddingValues(vertical = PocketTokens.Spacing.sm),
                                 ) { Text(label, style = MaterialTheme.typography.labelSmall) }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                             listOf("F2" to "f2", "F10" to "f10", "Del" to "delete").forEach { (label, code) ->
                                 OutlinedButton(
                                     onClick = {
@@ -856,13 +863,13 @@ private fun OverviewTab(
                                     },
                                     enabled = running,
                                     modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(vertical = 6.dp),
+                                    contentPadding = PaddingValues(vertical = PocketTokens.Spacing.sm),
                                 ) { Text(label, style = MaterialTheme.typography.labelSmall) }
                             }
                         }
                     } else {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             OutlinedTextField(
@@ -921,7 +928,7 @@ private fun OverviewTab(
 
         item {
             SectionCard(title = "控制指令", subtitle = "关机即停止 QEMU 进程") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Button(
                         onClick = if (running) onStop else onStart,
                         enabled = !state.busy &&
@@ -936,7 +943,7 @@ private fun OverviewTab(
                             if (running) PocketVmIcons.Stop else Icons.Filled.PlayArrow,
                             contentDescription = null,
                         )
-                        Text(if (running) "停止" else "启动", modifier = Modifier.padding(start = 6.dp))
+                        Text(if (running) "停止" else "启动", modifier = Modifier.padding(start = PocketTokens.Spacing.sm))
                     }
                     OutlinedButton(onClick = onExport) { Text("导出诊断包") }
                 }
@@ -977,7 +984,7 @@ private fun OverviewTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                         Button(onClick = onEject, enabled = !state.busy && otherRunning == null) {
                             Text(if (running) "卸载并重启" else "卸载安装介质")
                         }
@@ -1041,8 +1048,8 @@ private fun OverviewTab(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-                        .padding(10.dp),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, PocketTokens.Radius.shapeSm)
+                        .padding(PocketTokens.Spacing.md),
                 )
                 Text("QEMU 输出", style = MaterialTheme.typography.titleSmall)
                 Text(
@@ -1055,8 +1062,8 @@ private fun OverviewTab(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-                        .padding(10.dp),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, PocketTokens.Radius.shapeSm)
+                        .padding(PocketTokens.Spacing.md),
                 )
             }
         }
@@ -1093,7 +1100,7 @@ private fun TelemetrySection(
             )
             return@SectionCard
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
             MiniCard(
                 icon = PocketVmIcons.Speed,
                 label = "vCPU 占用",
@@ -1102,7 +1109,7 @@ private fun TelemetrySection(
             ) {
                 Sparkline(
                     history = metrics.cpuHistory,
-                    modifier = Modifier.fillMaxWidth().height(32.dp),
+                    modifier = Modifier.fillMaxWidth().height(PocketTokens.Size.buttonHeightSmall),
                 )
                 Text(
                     "${metrics.vcpuPercents.size.coerceAtLeast(1)} vCPU · " +
@@ -1141,7 +1148,7 @@ private fun TelemetrySection(
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
             MiniCard(
                 icon = PocketVmIcons.Storage,
                 label = "磁盘读",
@@ -1186,24 +1193,24 @@ private fun MiniCard(
 ) {
     Column(
         modifier = modifier
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, PocketTokens.Radius.shapeMd)
             .border(
-                width = 1.dp,
+                width = PocketTokens.Stroke.hairline,
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(12.dp),
+                shape = PocketTokens.Radius.shapeMd,
             )
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(PocketTokens.Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(PocketTokens.Icon.sm),
             )
             Text(
                 label,
@@ -1240,8 +1247,8 @@ private fun LogsTab(
     val clipboard = LocalClipboardManager.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(PocketTokens.Spacing.pageHorizontal),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         item {
             SectionCard(
@@ -1259,9 +1266,9 @@ private fun LogsTab(
                     style = MonoTextStyle,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(SERIAL_HEIGHT_DP.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-                        .padding(10.dp)
+                        .height(PocketTokens.Size.serialPanel)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, PocketTokens.Radius.shapeSm)
+                        .padding(PocketTokens.Spacing.md)
                         .verticalScroll(serialScroll),
                 )
                 if (running) {
@@ -1272,7 +1279,7 @@ private fun LogsTab(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                         Button(
                             onClick = {
                                 onSerialSend(serialInput, true)
@@ -1311,8 +1318,8 @@ private fun LogsTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-                            .padding(10.dp)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, PocketTokens.Radius.shapeSm)
+                            .padding(PocketTokens.Spacing.md)
                             .horizontalScroll(rememberScrollState()),
                     )
                 }
@@ -1324,9 +1331,9 @@ private fun LogsTab(
                     style = MonoTextStyle,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(LOG_HEIGHT_DP.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-                        .padding(10.dp)
+                        .height(PocketTokens.Size.logPanel)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, PocketTokens.Radius.shapeSm)
+                        .padding(PocketTokens.Spacing.md)
                         .verticalScroll(logScroll),
                 )
             }
@@ -1402,13 +1409,13 @@ private fun SshTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(PocketTokens.Spacing.pageHorizontal),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         item {
             SectionCard(title = "SSH 连接", subtitle = "经 QEMU hostfwd 连接客户机 22") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                         OutlinedTextField(
                             value = form.host,
                             onValueChange = { form.host = it },
@@ -1424,7 +1431,7 @@ private fun SshTab(
                             singleLine = true,
                             enabled = !connected && !state.sshRunning,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.width(104.dp),
+                            modifier = Modifier.width(PocketTokens.Size.labelColumnWide),
                         )
                     }
                     OutlinedTextField(
@@ -1447,7 +1454,7 @@ private fun SshTab(
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (connected) {
@@ -1502,10 +1509,10 @@ private fun SshTab(
 
         item {
             SectionCard(title = "交互终端（PTY）", subtitle = "sudo 提示、需要真实终端的命令") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (state.sshShellOpen) {
@@ -1535,7 +1542,7 @@ private fun SshTab(
                     }
                     if (state.sshShellOpen) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             OutlinedTextField(
@@ -1567,9 +1574,9 @@ private fun SshTab(
 
         item {
             SectionCard(title = "执行命令", subtitle = "每条命令单独开一个 exec 通道") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         OutlinedTextField(
@@ -1592,7 +1599,7 @@ private fun SshTab(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xs),
                     ) {
                         listOf("uname -a", "ip a", "df -h", "dmesg | tail -20", "sudo poweroff").forEach { quick ->
                             TextButton(onClick = { onRun(quick) }, enabled = connected && !state.sshRunning) {
@@ -1606,20 +1613,20 @@ private fun SshTab(
 
         item {
             SectionCard(title = "输出", subtitle = "stdout + stderr") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(280.dp)
+                            .height(PocketTokens.Size.terminalPanel)
                             .background(
                                 MaterialTheme.colorScheme.surfaceVariant,
-                                RoundedCornerShape(8.dp),
+                                PocketTokens.Radius.shapeSm,
                             )
-                            .padding(8.dp),
+                            .padding(PocketTokens.Spacing.sm),
                     ) {
                         Text(
                             text = state.sshOutput.ifEmpty { "尚无输出" },
-                            style = MonoTextStyle.copy(fontSize = 12.sp),
+                            style = MonoTextStyle.copy(fontSize = PocketTokens.Text.monoOutput),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.fillMaxSize().verticalScroll(outputScroll),
                         )

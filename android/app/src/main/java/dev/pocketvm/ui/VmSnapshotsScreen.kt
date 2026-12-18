@@ -24,12 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.storage.DiskConverter
 import dev.pocketvm.storage.SnapshotMeta
 import dev.pocketvm.storage.SnapshotPolicy
+import dev.pocketvm.ui.theme.PocketTokens
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -67,8 +67,8 @@ fun VmSnapshotsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(PocketTokens.Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
         ) {
             SectionCard(title = "说明", subtitle = "qcow2 内部快照 · 停止态或运行态") {
                 Text(
@@ -245,7 +245,7 @@ private fun SnapshotRow(
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
             OutlinedButton(onClick = onRestore, enabled = restoreEnabled) { Text("恢复") }
             OutlinedButton(onClick = onDelete, enabled = deleteEnabled) { Text("删除") }
         }

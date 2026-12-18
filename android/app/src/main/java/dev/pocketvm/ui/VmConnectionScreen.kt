@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,9 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.ui.theme.MonoTextStyle
+import dev.pocketvm.ui.theme.PocketTokens
 
 /**
  * VNC 连接信息页（P1）。
@@ -68,8 +67,8 @@ fun VmConnectionScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(PocketTokens.Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
         ) {
             DisplayProtocolBanner(vm = vm, running = running)
 
@@ -108,25 +107,25 @@ fun VmConnectionScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(168.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
+                        .height(PocketTokens.Size.previewPanel)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, PocketTokens.Radius.shapeMd)
                         .border(
-                            width = 1.dp,
+                            width = PocketTokens.Stroke.hairline,
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = PocketTokens.Radius.shapeMd,
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
+                        modifier = Modifier.padding(PocketTokens.Spacing.lg),
                     ) {
                         Icon(
                             PocketVmIcons.DesktopWindows,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(PocketTokens.Icon.lg),
                         )
                         Text(
                             "画面在外部 VNC 客户端中查看",
@@ -193,8 +192,8 @@ fun VmConnectionScreen(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-                        .padding(8.dp),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, PocketTokens.Radius.shapeSm)
+                        .padding(PocketTokens.Spacing.sm),
                 )
                 Text(
                     "协议 RFB 3.8。P1 不支持局域网 VNC，已下线，请用仅本机 + adb forward：",
@@ -205,7 +204,7 @@ fun VmConnectionScreen(
                     Text(
                         "端口转发（手机 → 客户机）",
                         style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.padding(top = PocketTokens.Spacing.sm),
                     )
                     vm.portForwards.forEach { forward ->
                         KeyValueRow(
@@ -250,24 +249,24 @@ fun DisplayProtocolBanner(vm: VmConfig, running: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, PocketTokens.Radius.shapeMd)
             .border(
-                width = 1.dp,
+                width = PocketTokens.Stroke.hairline,
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(12.dp),
+                shape = PocketTokens.Radius.shapeMd,
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = PocketTokens.Spacing.lg, vertical = PocketTokens.Spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             PocketVmIcons.Tv,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(PocketTokens.Icon.sm),
         )
         Column(
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xxs),
             modifier = Modifier.weight(1f),
         ) {
             Text(

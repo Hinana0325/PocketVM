@@ -1,7 +1,7 @@
 name: Release
 
 # 打 tag（v*）后自动编译 APK 并创建 GitHub Release。
-# 触发方式：git tag v0.11.0 && git push origin v0.11.0
+# 触发方式：git tag v0.11.1 && git push origin v0.11.1
 # 注意：Release 说明里的版本更新内容是写死的，发新版时记得改下面的 notes。
 
 on:
@@ -77,14 +77,17 @@ jobs:
           - app-debug.apk：标准调试版（包名 dev.pocketvm），可直接安装。
           - app-perf.apk：侧载性能版（包名 dev.pocketvm.debug，非 debuggable、release 运行时、debug 签名），可直接覆盖已装的 debug 版。
 
-          ## 0.11.0 更新内容
-          - Android 17（API 37）工具链：AGP 9.1.1、Gradle 9.3.1、Kotlin 2.2.10、compileSdk/targetSdk 37。
-          - 性能调度：vCPU 绑性能核（QMP 握手后）、优先级 -4、温控自动降档到能效核并自恢复、VM 运行时持续性能模式、诊断页电池白名单按钮。
-          - 导航迁移到 Navigation Compose：17 个路由（详情管理中心、连接信息、配置分类页、诊断子页）、创建向导拆成 5 步、逐级返回、杀进程恢复上次页面。
-          - 数据层：虚拟机配置迁到 Room 2.7.2（首次启动自动迁移旧 config.json）、偏好设置迁到 DataStore、网络状态走 ConnectivityManager。
-          - Hilt 依赖注入 + WorkManager 每日日志清理。
-          - 主循环停摆可观测/归因（系统冻结 H4 归因 + 启动/会话报表）。
+          ## 0.11.1 更新内容
+          - 内置 VNC 阶段 1：自研 Kotlin RFB 客户端（RFB 3.8 握手 None+密码、Raw/CopyRect/Hextile/ZRLE 解码、增量更新、绝对定位触控、软键盘逐字 keysym），控制台新增「画面」Tab 自动连接，不再必须装外部 VNC 客户端。右键/滚轮/缩放/修饰键面板/剪贴板同步未做（阶段 2/3）。
+          - 界面设计令牌全页：间距/圆角/图标/动效令牌套全部页面，硬编码 dp/sp/tween 清零；分类图标块只在执行环境样板页，其余页未铺开。
+          - 修 issue #4 两问题：杀进程恢复深层页时垫回退栈（返回键能回主页）；-L 数据解压完整性同时查 keymaps，解压标记升 v4，VNC 吞字可自愈。
+          - 文档瘦身：README 只留入口与索引，版本历史、平台状态、架构拆为单点文档。
+          - 一并带出 0.11.0 后 main 上的改动：TPM 2.0 阶段 2（swtpm 进程管理，默认关、无 UI 开关）、本机只读调试接口（默认关）、多机同跑第一版、VM 复制、停止态/运行时快照、qcow2 与 raw 转换（qcow2 转 raw 无 UI 入口）、硬件加速只读探测。
 
-          全部改动未在真机上逐项验证过，装之前请备份虚拟机配置。" \
+          ## 已知限制（未验证，如实标注）
+          - 界面真机视觉未验：令牌吸附点观感（间距/圆角/图标尺寸变化）与深浅主题未上机。
+          - 内置 VNC 真机未验：QEMU 实际编码、帧率与 TCG CPU 影响、触控手感、各输入法退格/组词、多客户端共存均未在真机测过；协议层单测用管道流假服务端。
+          - TPM、快照、qcow2 转换、多机同跑、调试接口等真机验证待做。
+          - 全部改动未在真机上逐项验证过，装之前请备份虚拟机配置。" \
             android/app/build/outputs/apk/debug/app-debug.apk \
             android/app/build/outputs/apk/perf/app-perf.apk

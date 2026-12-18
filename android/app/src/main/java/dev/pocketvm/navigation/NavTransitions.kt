@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import dev.pocketvm.ui.theme.PocketTokens
 
 /**
  * 转场动画：还原旧 AnimatedContent 的滑动 + 淡入淡出方向（见 PocketVmRoot 旧分支）。
@@ -22,14 +23,14 @@ import androidx.compose.animation.slideOutHorizontally
 object NavTransitions {
 
     fun enter(): EnterTransition =
-        fadeIn(tween(240)) + slideInHorizontally { it / 8 }
+        fadeIn(tween(PocketTokens.Motion.pageEnterMs, easing = PocketTokens.Motion.standard)) + slideInHorizontally { it / 8 }
 
     fun exit(): ExitTransition =
-        fadeOut(tween(160)) + slideOutHorizontally { -it / 12 }
+        fadeOut(tween(PocketTokens.Motion.pageExitMs, easing = PocketTokens.Motion.standard)) + slideOutHorizontally { -it / 12 }
 
     fun popEnter(): EnterTransition =
-        fadeIn(tween(240)) + slideInHorizontally { -it / 8 }
+        fadeIn(tween(PocketTokens.Motion.pageEnterMs, easing = PocketTokens.Motion.standard)) + slideInHorizontally { -it / 8 }
 
     fun popExit(): ExitTransition =
-        fadeOut(tween(160)) + slideOutHorizontally { it / 12 }
+        fadeOut(tween(PocketTokens.Motion.pageExitMs, easing = PocketTokens.Motion.standard)) + slideOutHorizontally { it / 12 }
 }

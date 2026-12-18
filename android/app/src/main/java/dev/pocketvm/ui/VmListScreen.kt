@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -40,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pocketvm.core.model.RunManifest
 import dev.pocketvm.core.model.VmConfig
@@ -52,6 +50,7 @@ import dev.pocketvm.ui.theme.ShapeCard
 import dev.pocketvm.ui.theme.ShapeChip
 import dev.pocketvm.ui.theme.Success
 import dev.pocketvm.ui.theme.Warning
+import dev.pocketvm.ui.theme.PocketTokens
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -71,7 +70,7 @@ fun VmListScreen(
     /** 每秒性能采样；只在列表页可见时收集，不进入根 UiState。 */
     metricsByVmFlow: StateFlow<Map<String, dev.pocketvm.diagnostics.VmMetrics?>>,
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(0.dp),
+    contentPadding: PaddingValues = PaddingValues(PocketTokens.Spacing.none),
     onNew: () -> Unit,
     onOpen: (String) -> Unit,
     onEdit: (String) -> Unit,
@@ -101,8 +100,8 @@ fun VmListScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize().padding(contentPadding),
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = PocketTokens.Spacing.pageHorizontal, top = PocketTokens.Spacing.pageHorizontal, end = PocketTokens.Spacing.pageHorizontal, bottom = PocketTokens.Size.fabClearance),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
     ) {
         item {
             HeroHeader(
@@ -117,8 +116,8 @@ fun VmListScreen(
                 },
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = PocketTokens.Spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                 ) {
                     HeroStat("虚拟机", "${state.vms.size}", modifier = Modifier.weight(1f))
                     HeroStat("运行中", "$runningCount", modifier = Modifier.weight(1f))
@@ -283,7 +282,7 @@ private fun HostHardwareCard(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
         ) {
             HostMetricBox(
                 label = "已分配内存",
@@ -324,9 +323,9 @@ private fun HostMetricBox(
 ) {
     Column(
         modifier = modifier
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .background(MaterialTheme.colorScheme.surface, PocketTokens.Radius.shapeMd)
+            .padding(PocketTokens.Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
     ) {
         Text(
             label,
@@ -366,7 +365,7 @@ private fun FilterChipsRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
     ) {
         listOf(VmFilter.ALL, VmFilter.RUNNING, VmFilter.STOPPED).forEach { filter ->
             val isSelected = selected == filter
@@ -386,7 +385,7 @@ private fun FilterChipsRow(
             ) {
                 Text(
                     "${filter.label} ($count)",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = PocketTokens.Spacing.md, vertical = PocketTokens.Spacing.sm),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (isSelected) {
                         MaterialTheme.colorScheme.onPrimary
@@ -410,7 +409,7 @@ private fun ImportingCard(importing: ImportProgress) {
         if (fraction != null) {
             LinearProgressIndicator(
                 progress = { fraction },
-                modifier = Modifier.fillMaxWidth().height(6.dp),
+                modifier = Modifier.fillMaxWidth().height(PocketTokens.Size.progressTrack),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surface,
             )
@@ -424,7 +423,7 @@ private fun ImportingCard(importing: ImportProgress) {
             )
         } else {
             LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(6.dp),
+                modifier = Modifier.fillMaxWidth().height(PocketTokens.Size.progressTrack),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surface,
             )
@@ -476,32 +475,32 @@ private fun VmCard(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         shape = ShapeCard,
-        border = if (isRunning) BorderStroke(1.dp, Success.copy(alpha = 0.35f)) else null,
+        border = if (isRunning) BorderStroke(PocketTokens.Stroke.hairline, Success.copy(alpha = 0.35f)) else null,
         // 点卡片空白处直接进控制台；内部按钮仍优先处理自己的点击。
         modifier = Modifier.fillMaxWidth().clickable { onOpen() },
     ) {
         Row {
             Box(
                 modifier = Modifier
-                    .width(4.dp)
+                    .width(PocketTokens.Spacing.xs)
                     .fillMaxHeight()
                     .background(accent),
             )
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(PocketTokens.Spacing.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.size(40.dp),
+                        shape = PocketTokens.Radius.shapeMd,
+                        modifier = Modifier.size(PocketTokens.Size.tileLarge),
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                             Icon(
@@ -513,7 +512,7 @@ private fun VmCard(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -563,16 +562,16 @@ private fun VmCard(
                 // Stitch 的硬件拓扑参数网格：vCPU / 内存 / 存储 / 显示（VNC，绝不用 Spice）。
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = PocketTokens.Radius.shapeSm,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(PocketTokens.Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                         ) {
                             SpecCell(
                                 label = "虚拟核心",
@@ -587,7 +586,7 @@ private fun VmCard(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                         ) {
                             SpecCell(
                                 label = "存储",
@@ -618,7 +617,7 @@ private fun VmCard(
                 if (isRunning && metrics != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         LiveMetric("CPU", "${metrics.cpuPercent.toInt()}%")
@@ -626,7 +625,7 @@ private fun VmCard(
                         LiveMetric("I/O", liveIoLabel(metrics))
                         Sparkline(
                             history = metrics.cpuHistory,
-                            modifier = Modifier.weight(1f).height(30.dp),
+                            modifier = Modifier.weight(1f).height(PocketTokens.Size.sparkline),
                             color = Success,
                         )
                     }
@@ -688,7 +687,7 @@ private fun VmCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Button(
@@ -713,7 +712,7 @@ private fun VmCard(
                         )
                         Text(
                             if (isRunning) "停止" else "启动",
-                            modifier = Modifier.padding(start = 4.dp),
+                            modifier = Modifier.padding(start = PocketTokens.Spacing.xs),
                         )
                     }
                     TextButton(
@@ -740,7 +739,7 @@ private fun VmCard(
 
 @Composable
 private fun SpecCell(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xxs)) {
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
@@ -758,7 +757,7 @@ private fun SpecCell(label: String, value: String, modifier: Modifier = Modifier
 
 @Composable
 private fun LiveMetric(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xxs)) {
         Text(
             value,
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),

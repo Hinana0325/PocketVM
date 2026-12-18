@@ -30,11 +30,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import dev.pocketvm.core.model.LaunchMode
 import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.core.model.VmPlatform
 import dev.pocketvm.navigation.ConfigCategory
+import dev.pocketvm.ui.theme.PocketTokens
 
 /**
  * 虚拟机配置（P1）：入口列表 + 5 个分类页。
@@ -103,8 +103,8 @@ fun VmConfigScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(PocketTokens.Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
         ) {
             IssuesSection(issues = draftState.issues)
             SectionCard(title = "配置分类", subtitle = "点进分类修改，改完点右上角保存") {
@@ -113,7 +113,7 @@ fun VmConfigScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onOpenCategory(category) }
-                            .padding(vertical = 10.dp),
+                            .padding(vertical = PocketTokens.Spacing.md),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -214,8 +214,8 @@ fun VmConfigCategoryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(PocketTokens.Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.md),
         ) {
             when (category) {
                 ConfigCategory.PROCESSOR -> {
@@ -257,7 +257,7 @@ fun VmConfigCategoryScreen(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
                         ) {
                             listOf(2048, 4096, 6144, 8192)
                                 .filter { mb ->
@@ -305,7 +305,7 @@ fun VmConfigCategoryScreen(
                                 valueText = "${draft.diskSizeGb} GB",
                                 onChange = { gb -> createVm.updateDraft { it.copy(diskSizeGb = (gb / 16).toInt() * 16) } },
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                                 listOf(64, 128, 256).forEach { size ->
                                     OutlinedButton(onClick = { createVm.updateDraft { it.copy(diskSizeGb = size) } }) {
                                         Text("$size GB")

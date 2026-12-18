@@ -8,7 +8,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -17,6 +16,7 @@ import dev.pocketvm.core.model.VmRuntimeState
 import dev.pocketvm.data.ThemeMode
 import kotlinx.coroutines.launch
 import dev.pocketvm.ui.AboutScreen
+import dev.pocketvm.ui.theme.PocketTokens
 import dev.pocketvm.ui.ConsoleScreen
 import dev.pocketvm.ui.CreateBasicScreen
 import dev.pocketvm.ui.CreateDevicesScreen
@@ -192,7 +192,7 @@ fun AppNavHost(
             val vmId = backStackEntry.toRoute<VmDetail>().vmId
             val target = state.vms.firstOrNull { it.id == vmId }
             if (target == null) {
-                Text("虚拟机不存在或已删除", modifier = Modifier.padding(24.dp))
+                Text("虚拟机不存在或已删除", modifier = Modifier.padding(PocketTokens.Spacing.xxl))
             } else {
                 VmDetailScreen(
                     state = state,
@@ -231,7 +231,7 @@ fun AppNavHost(
             val vmId = backStackEntry.toRoute<VmConsole>().vmId
             val target = state.vms.firstOrNull { it.id == vmId }
             if (target == null) {
-                Text("虚拟机不存在或已删除", modifier = Modifier.padding(24.dp))
+                Text("虚拟机不存在或已删除", modifier = Modifier.padding(PocketTokens.Spacing.xxl))
             } else {
                 DisposableEffect(vmId) {
                     vm.setConsoleActive(true, vmId)
@@ -280,7 +280,7 @@ fun AppNavHost(
             val vmId = backStackEntry.toRoute<VmConnection>().vmId
             val target = state.vms.firstOrNull { it.id == vmId }
             if (target == null) {
-                Text("虚拟机不存在或已删除", modifier = Modifier.padding(24.dp))
+                Text("虚拟机不存在或已删除", modifier = Modifier.padding(PocketTokens.Spacing.xxl))
             } else {
                 val running = state.runtimes[vmId] is VmRuntimeState.Running
                 VmConnectionScreen(
@@ -299,7 +299,7 @@ fun AppNavHost(
             val vmId = backStackEntry.toRoute<VmConfigHome>().vmId
             val target = state.vms.firstOrNull { it.id == vmId }
             if (target == null) {
-                Text("虚拟机不存在或已删除", modifier = Modifier.padding(24.dp))
+                Text("虚拟机不存在或已删除", modifier = Modifier.padding(PocketTokens.Spacing.xxl))
             } else {
                 // 进程恢复的安全网：草稿不在内存里（或不是这台）时从磁盘重读。
                 // 正常从详情页进来时 openConfig 是 no-op（草稿已是这台且 editing）。
@@ -320,7 +320,7 @@ fun AppNavHost(
             val route = backStackEntry.toRoute<VmConfigDetail>()
             val target = state.vms.firstOrNull { it.id == route.vmId }
             if (target == null) {
-                Text("虚拟机不存在或已删除", modifier = Modifier.padding(24.dp))
+                Text("虚拟机不存在或已删除", modifier = Modifier.padding(PocketTokens.Spacing.xxl))
             } else {
                 VmConfigCategoryScreen(
                     state = state,
@@ -339,7 +339,7 @@ fun AppNavHost(
             val vmId = backStackEntry.toRoute<VmSnapshots>().vmId
             val target = state.vms.firstOrNull { it.id == vmId }
             if (target == null) {
-                Text("虚拟机不存在或已删除", modifier = Modifier.padding(24.dp))
+                Text("虚拟机不存在或已删除", modifier = Modifier.padding(PocketTokens.Spacing.xxl))
             } else {
                 VmSnapshotsScreen(
                     vm = target,
@@ -354,7 +354,7 @@ fun AppNavHost(
             val vmId = backStackEntry.toRoute<VmDiagnostics>().vmId
             val target = state.vms.firstOrNull { it.id == vmId }
             if (target == null) {
-                Text("虚拟机不存在或已删除", modifier = Modifier.padding(24.dp))
+                Text("虚拟机不存在或已删除", modifier = Modifier.padding(PocketTokens.Spacing.xxl))
             } else {
                 LaunchedEffect(vmId) { vm.focus(vmId) }
                 VmDiagnosticsScreen(
@@ -372,7 +372,7 @@ fun AppNavHost(
             val route = backStackEntry.toRoute<DiagnosticDetail>()
             val target = state.vms.firstOrNull { it.id == route.vmId }
             if (target == null) {
-                Text("虚拟机不存在或已删除", modifier = Modifier.padding(24.dp))
+                Text("虚拟机不存在或已删除", modifier = Modifier.padding(PocketTokens.Spacing.xxl))
             } else {
                 DiagnosticDetailScreen(
                     state = state,

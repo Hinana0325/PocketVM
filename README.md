@@ -5,15 +5,16 @@ Kotlin/Compose 只做配置、状态与进程监督；QEMU 是独立进程，崩
 目标设备：小米 14 Pro（骁龙 8 Gen 3），未 Root。定位是开发者导向的移动端虚拟化实验室，
 见 [docs/roadmap.md](docs/roadmap.md)。
 
-> **当前状态：0.11.0 已发布**（2026-11-12，P1 里程碑；QEMU 11.1.2 / edk2 2026.08）。
+> **当前状态：0.11.1 已发布**（2026-12-18；QEMU 11.1.2 / edk2 2026.08）。
 > Windows 11 ARM64 已在真机完成从安装到桌面的全流程（见
-> [docs/changelog.md](docs/changelog.md) 的验证状态）。`main` 在 0.11.0 之上另有
-> 未发版改动：TPM 2.0 阶段 2、本机只读调试接口、多机同跑、VM 复制、停止态/运行时
-> 快照、qcow2 ⇄ raw 转换、硬件加速只读探测，均含单测、真机验证待做。
+> [docs/changelog.md](docs/changelog.md) 的验证状态）。0.11.1 新增内置 VNC
+> 「画面」Tab 与设计令牌全页界面，并把 0.11.0 之后 main 上的改动一并带出：
+> TPM 2.0 阶段 2、本机只读调试接口、多机同跑、VM 复制、停止态/运行时快照、
+> qcow2 ⇄ raw 转换、硬件加速只读探测，均含单测、真机验证待做。
 
 ## 快速开始
 
-安装（推荐）：去 [Releases](https://github.com/Hinana0325/PocketVM/releases/tag/v0.11.0)
+安装（推荐）：去 [Releases](https://github.com/Hinana0325/PocketVM/releases/tag/v0.11.1)
 下载 `app-debug.apk`（标准版）或 `app-perf.apk`（侧载性能版），直接安装。
 装 Windows 前先读 [docs/platforms.md](docs/platforms.md) 的装机配方（镜像版本、
 ramfb 显示、驱动盘都有坑）。
