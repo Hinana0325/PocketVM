@@ -32,10 +32,10 @@ class AccelerationViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val facts = withContext(Dispatchers.IO) { probe.probe() }
+            val (verdict, facts) = withContext(Dispatchers.IO) { probe.probeCached() }
             _state.value = State(
                 facts = facts,
-                verdict = AccelerationPolicy.verdict(facts),
+                verdict = verdict,
                 summary = AccelerationPolicy.summary(facts),
             )
         }

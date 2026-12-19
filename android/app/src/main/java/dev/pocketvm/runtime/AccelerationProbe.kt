@@ -1,5 +1,8 @@
 package dev.pocketvm.runtime
 
+import android.content.Context
+import android.os.Build
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileInputStream
 import javax.inject.Inject
@@ -44,7 +47,50 @@ object AccelerationPolicy {
     }
 }
 
-class AccelerationProbe @Inject constructor() {
+class AccelerationProbe @Inject constructor(
+    @ApplicationContext context: Context,
+) {
+
+    private val cacheFile = File(context.cacheDir, "acceleration-probe-cache.txt")
+
+    /** 当前设备身份：SoC + 系统指纹 + 内核，任一变负缓存即失效。 */
+    fun identity(): ProbeIdentity = ProbeIdentity(
+        soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Build.SOC_MODEL ?: Build.HARDWARE
+        } else {
+            Build.HARDWARE
+        },
+        buildFingerprint = Build.FINGERPRINT ?: "unknown",
+        kernelRelease = runCatching { System.getProperty("os.version").orEmpty() }
+            .getOrDefault(""),
+    )
+
+    /**
+     * 带负缓存的探测：身份相符的「明确不可用」结论直接复用，不再开
+     * 设备节点；其余情况实测并回写。返回结论与事实（缓存命中时事实
+     * 为按结论重构的最小事实，openError 标注来源，不冒充实测）。
+     */
+    fun probeCached(): Pair<AccelerationVerdict, AccelerationFacts> {
+        val id = identity()
+        ProbeVerdictCache.read(cacheFile, id)?.let { cached ->
+            return cached to AccelerationFacts(
+                kvmExists = cached == AccelerationVerdict.PRESENT_BUT_DENIED,
+                kvmReadable = false,
+                kvmWritable = false,
+                openError = if (cached == AccelerationVerdict.PRESENT_BUT_DENIED) {
+                    "负缓存结论（身份相符，未重开设备节点）"
+                } else {
+                    null
+                },
+                runningUnderHypervisor = false,
+                kernelRelease = id.kernelRelease,
+            )
+        }
+        val facts = probe()
+        val verdict = AccelerationPolicy.verdict(facts)
+        ProbeVerdictCache.write(cacheFile, id, verdict)
+        return verdict to facts
+    }
 
     fun probe(): AccelerationFacts {
         val kvm = File("/dev/kvm")
