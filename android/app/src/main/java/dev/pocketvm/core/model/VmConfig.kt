@@ -114,6 +114,13 @@ data class VmConfig(
      * `-serial` at all; keep it on unless you are debugging something else.
      */
     val serialRecovery: Boolean = true,
+    /**
+     * 虚拟 TPM 2.0（swtpm）。默认关：开启后启动时先拉起 swtpm 并给 QEMU
+     * 接 tpm-tis-device，状态按 VM 隔离存 vms/<id>/tpm/state，关机停进程
+     * 但保留状态（BitLocker/Windows Hello 绑定它，删状态等于换 TPM）。
+     * 旧 config.json 没有这个字段，默认关，升级不改变已有虚拟机行为。
+     */
+    val enableTpm: Boolean = false,
     /** NIC on/off. Null follows the launch profile. */
     val enableNet: Boolean? = null,
     /**

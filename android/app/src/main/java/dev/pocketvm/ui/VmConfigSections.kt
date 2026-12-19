@@ -928,6 +928,7 @@ fun AdvancedSection(draft: VmConfig, createVm: CreateVmViewModel) {
                 " · 输入 ${if (draft.usbDisabled || !draft.usbInput) "virtio" else "USB"} · " +
                 "显示 ${draft.displayDevice.label} · " +
                 "串口恢复 ${if (draft.serialRecovery) "开" else "关"} · " +
+                "TPM 2.0 ${if (draft.enableTpm) "开" else "关"} · " +
                 "CPU ${draft.cpuModel ?: "跟随档位"} · 提取镜像 ${if (draft.useBootImage) "开" else "关"}"
         },
         expanded = advanced,
@@ -1053,6 +1054,21 @@ fun AdvancedSection(draft: VmConfig, createVm: CreateVmViewModel) {
         )
         Text(
             "开启后监听固件串口，检测到 UEFI Shell 会自动输入引导命令。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        ChoiceRow(
+            label = "虚拟 TPM 2.0",
+            options = listOf(false to "关", true to "开"),
+            selected = draft.enableTpm,
+            onSelect = { value -> createVm.updateDraft { it.copy(enableTpm = value) } },
+        )
+        Text(
+            "开启后启动时先拉起 swtpm，Windows 可识别 TPM 2.0（tpm.msc / Get-Tpm），" +
+                "满足 Windows 11 的 TPM 要求。TPM 状态按虚拟机隔离保存，关机只停进程、" +
+                "不删状态；关掉开关也不删状态，重新开启仍是同一块 TPM。" +
+                "注意 BitLocker / Windows Hello 绑定这块 TPM，复制虚拟机时会一并复制状态。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

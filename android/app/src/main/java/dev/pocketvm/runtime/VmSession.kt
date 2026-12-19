@@ -479,10 +479,10 @@ class VmSession @Inject constructor(
             return@withLock fail(config.id, fileProblem, "路径位于外部存储时，请确认应用仍有存储访问权限。")
         }
 
-        // TPM（阶段 2）：默认关闭（TPM_ENABLED_BY_DEFAULT）。启用时先起 swtpm、
+        // TPM 2.0：按虚拟机设置开关（config.enableTpm，默认关）。启用时先起 swtpm、
         // 拿到控制 socket 再进降级阶梯；swtpm 起不来则整个启动失败，QEMU 绝不启动。
         var tpmSocketPath: String? = null
-        if (TPM_ENABLED_BY_DEFAULT) {
+        if (config.enableTpm) {
             _state.value = VmRuntimeState.Preparing(config.id, "启动 TPM（swtpm）")
             val session = try {
                 withContext(Dispatchers.IO) { tpmManager.recover(config.id) }
@@ -549,7 +549,7 @@ class VmSession @Inject constructor(
                 socket = socket,
                 serialSocketPath = serialSocketPath,
                 tpmSocketPath = tpmSocketPath,
-                enableTpm = TPM_ENABLED_BY_DEFAULT,
+                enableTpm = config.enableTpm,
                 bootImage = bootImage,
                 notes = notes,
             ),
@@ -1457,13 +1457,6 @@ class VmSession @Inject constructor(
     }
 
     private companion object {
-        /**
-         * TPM 默认关闭：edk2 的 TCG2 审计是阶段 4，没做完之前不默认开启；
-         * Room 加列 + 设置页开关是后续事，不要顺手做 Room migration。
-         * VmSession 传 enableTpm 时用这个常量，别在调用处写死 true/false。
-         */
-        const val TPM_ENABLED_BY_DEFAULT = false
-
         /** Must exceed the floor in [ProcessHealth.stalled] or no verdict is ever reached. */
         const val HEALTH_INTERVAL_MS = 10_000L
 

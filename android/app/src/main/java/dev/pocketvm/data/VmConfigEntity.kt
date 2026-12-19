@@ -1,5 +1,6 @@
 package dev.pocketvm.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import dev.pocketvm.core.model.VmConfig
@@ -36,6 +37,7 @@ data class VmConfigEntity(
     val usbDisabled: Boolean,
     val displayDevice: String,
     val serialRecovery: Boolean,
+    @ColumnInfo(defaultValue = "0") val enableTpm: Boolean,
     val enableNet: Boolean?,
     val portForwardsJson: String,
     val rng: Boolean?,
@@ -65,6 +67,7 @@ data class VmConfigEntity(
         usbDisabled = usbDisabled,
         displayDevice = VmConfigConverters.displayDeviceFromString(displayDevice),
         serialRecovery = serialRecovery,
+        enableTpm = enableTpm,
         enableNet = enableNet,
         portForwards = VmConfigConverters.portForwardsFromJson(portForwardsJson),
         rng = rng,
@@ -96,6 +99,7 @@ data class VmConfigEntity(
             usbDisabled = config.usbDisabled,
             displayDevice = config.displayDevice.name,
             serialRecovery = config.serialRecovery,
+            enableTpm = config.enableTpm,
             enableNet = config.enableNet,
             portForwardsJson = VmConfigConverters.portForwardsToJson(config.portForwards),
             rng = config.rng,

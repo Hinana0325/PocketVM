@@ -43,6 +43,7 @@ class VmConfigEntityTest {
         usbDisabled = true,
         displayDevice = DisplayDevice.VIRTIO_GPU,
         serialRecovery = false,
+        enableTpm = true,
         enableNet = false,
         portForwards = listOf(PortForward(3389, 3389), PortForward(2222, 22)),
         rng = true,
@@ -63,6 +64,22 @@ class VmConfigEntityTest {
     fun `default config round-trips through the entity`() {
         val config = VmConfig.create("Windows 11 ARM64")
         assertEquals(config, VmConfigEntity.fromVmConfig(config).toVmConfig())
+    }
+
+    @Test
+    fun `tpm switch defaults off and persists when on`() {
+        assertEquals(false, VmConfig.create("x").enableTpm)
+        val on = VmConfig.create("x").copy(enableTpm = true)
+        assertEquals(true, VmConfigEntity.fromVmConfig(on).toVmConfig().enableTpm)
+    }
+
+    @Test
+    fun `migration 1 to 2 adds enableTpm defaulting off`() {
+        val sql = dev.pocketvm.data.VmDatabase.MIGRATION_1_2_SQL
+        assertEquals(
+            "ALTER TABLE vm_configs ADD COLUMN enableTpm INTEGER NOT NULL DEFAULT 0",
+            sql,
+        )
     }
 
     @Test

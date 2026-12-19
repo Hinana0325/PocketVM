@@ -183,7 +183,7 @@ internal class QemuLaunchLadder(
                     dataDir = dataDir,
                     serialSocketPath = attemptSerial,
                     extraArgs = config.extraArgs,
-                    // TPM 默认关闭（TPM_ENABLED_BY_DEFAULT）；启用时 socket 已在
+                    // TPM 按虚拟机开关（config.enableTpm，默认关）；启用时 socket 已在
                     // 降级阶梯之前拿到，见 startLocked 开头的 TPM 段。
                     enableTpm = request.enableTpm,
                     tpmSocketPath = tpmSocketPath,
