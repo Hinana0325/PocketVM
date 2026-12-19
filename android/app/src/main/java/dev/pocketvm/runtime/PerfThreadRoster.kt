@@ -26,7 +26,7 @@ data class PerfThread(val tid: Int, val comm: String, val lastActiveMs: Long = 0
         fun classify(comm: String): PerfThreadClass {
             val name = comm.trim()
             return when {
-                name.startsWith("CPU ") || name.startsWith("TCG") ||
+                name == "CPU" || name.startsWith("CPU ") || name.startsWith("TCG") ||
                     name.contains("vcpu", ignoreCase = true) -> PerfThreadClass.VCPU
                 name.startsWith("IOThread") || name.contains("iothread", ignoreCase = true) ->
                     PerfThreadClass.IO
