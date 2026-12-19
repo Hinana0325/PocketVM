@@ -28,8 +28,8 @@ android {
         // memfd_create 是 API 30 符号，QEMU 执行层以 android30 为 target 编译。
         minSdk = 30
         targetSdk = 37
-        versionCode = 60
-        versionName = "0.11.2-qemu11.1.2-edk2026.08"
+        versionCode = 61
+        versionName = "0.11.3-qemu11.1.2-edk2026.08"
 
         // 调试快照要带构建工具链版本；从版本目录取，避免手抄漂移。
         buildConfigField("String", "AGP_VERSION", "\"${libs.versions.agp.get()}\"")

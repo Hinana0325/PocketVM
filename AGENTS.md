@@ -4,7 +4,7 @@ PocketVM：在未 Root 的 arm64 Android 手机上用 QEMU TCG 跑 Windows ARM64
 
 ## 当前状态与文档地图
 
-- 当前发布版 `0.11.2-qemu11.1.2-edk2026.08`（versionCode 60，2026-12-20 发布）；Win11 已真机到桌面。0.11.2 借鉴 iDroid v0.11 三条纪律：性能调度线程名册与档位滞回、能力探测带身份负缓存、畸形输入拒绝加畸形样本单测，真机验证待做。版本历史与验证结论单点存放在 `docs/changelog.md`，不要在别处复制一份。
+- 当前发布版 `0.11.3-qemu11.1.2-edk2026.08`（versionCode 61，2026-12-20 发布）；Win11 已真机到桌面。0.11.3 落地虚拟 TPM 2.0 设置开关（默认关、配置持久化、Room v2 迁移、按开关启动 swtpm），真机 tpm.msc 验证待做。版本历史与验证结论单点存放在 `docs/changelog.md`，不要在别处复制一份。
 - **技术栈规则**：凡有官方（Google/JetBrains）方案的地方一律用官方的，不用自写替代品。例外只有 QEMU 11.1.2 + edk2（Android 没有官方虚拟化接口）和 JSch（没有官方 SSH 库）。
 - 平台状态与装机配方见 `docs/platforms.md`；项目全景见 `docs/project-overview.md`；阶段与版本节奏见 `docs/roadmap.md`；优化进度见 `docs/optimization-plan.md`。README 只留入口与索引，细节进对应文档、事实单点存放。
 

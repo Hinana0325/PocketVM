@@ -5,15 +5,15 @@ Kotlin/Compose 只做配置、状态与进程监督；QEMU 是独立进程，崩
 目标设备：小米 14 Pro（骁龙 8 Gen 3），未 Root。定位是开发者导向的移动端虚拟化实验室，
 见 [docs/roadmap.md](docs/roadmap.md)。
 
-> **当前状态：0.11.2 已发布**（2026-12-20；QEMU 11.1.2 / edk2 2026.08）。
+> **当前状态：0.11.3 已发布**（2026-12-20；QEMU 11.1.2 / edk2 2026.08）。
 > Windows 11 ARM64 已在真机完成从安装到桌面的全流程（见
-> [docs/changelog.md](docs/changelog.md) 的验证状态）。0.11.2 借鉴 iDroid
-> v0.11 的三条纪律：性能调度线程名册与档位滞回、能力探测带身份负缓存、
-> 畸形输入一律拒绝并配畸形样本单测，均含单测、真机验证待做。
+> [docs/changelog.md](docs/changelog.md) 的验证状态）。0.11.3 落地虚拟
+> TPM 2.0 开关：虚拟机设置里可开/关，开启后启动先拉起 swtpm 并接
+> tpm-tis-device，状态按虚拟机隔离保留，均含单测、真机验证待做。
 
 ## 快速开始
 
-安装（推荐）：去 [Releases](https://github.com/Hinana0325/PocketVM/releases/tag/v0.11.2)
+安装（推荐）：去 [Releases](https://github.com/Hinana0325/PocketVM/releases/tag/v0.11.3)
 下载 `app-debug.apk`（标准版）或 `app-perf.apk`（侧载性能版），直接安装。
 装 Windows 前先读 [docs/platforms.md](docs/platforms.md) 的装机配方（镜像版本、
 ramfb 显示、驱动盘都有坑）。
