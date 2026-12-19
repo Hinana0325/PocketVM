@@ -88,7 +88,7 @@ class QmpClient(private val socketPath: String) : Closeable {
 
             var reply: JSONObject? = null
             while (reply == null) {
-                val line = input.readLine() ?: break
+                val line = readBoundedLine(input) ?: break
                 val json = runCatching { JSONObject(line) }.getOrNull() ?: continue
                 // Asynchronous events (RESET, STOP, ...) may arrive before the reply.
                 if (json.has("event")) continue
@@ -238,6 +238,22 @@ class QmpClient(private val socketPath: String) : Closeable {
         return if (seen) read to write else null
     }
 
+    /**
+     * 限幅读一行：QMP 响应正常远小于 1MiB，超限说明对端异常或协议错位，
+     * 拒绝继续读（BufferedReader.readLine 无界，畸形输入可撑爆内存）。
+     * 超限返回 null，按连接失败处理。
+     */
+    private fun readBoundedLine(reader: BufferedReader): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val c = reader.read()
+            if (c == -1) return sb.toString().ifEmpty { null }
+            if (c == '\n'.code) return sb.toString()
+            sb.append(c.toChar())
+            if (sb.length > MAX_LINE_CHARS) return null
+        }
+    }
+
     override fun close() {
         runCatching { writer?.close() }
         runCatching { reader?.close() }
@@ -245,5 +261,9 @@ class QmpClient(private val socketPath: String) : Closeable {
         writer = null
         reader = null
         socket = null
+    }
+
+    private companion object {
+        const val MAX_LINE_CHARS = 1024 * 1024
     }
 }

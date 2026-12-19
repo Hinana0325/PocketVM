@@ -66,6 +66,14 @@ object SnapshotMetaCodec {
 
     fun decode(text: String): SnapshotMeta? =
         runCatching { json.decodeFromString(SnapshotMeta.serializer(), text) }.getOrNull()
+            ?.takeIf { meta ->
+                // 畸形元数据拒绝：id/tag 会拼进路径与 qemu-img 参数，
+                // 路径穿越与负大小一律不接受（借畸形输入拒绝纪律）。
+                meta.id.matches(SAFE_ID) && meta.diskTag.matches(SAFE_ID) &&
+                    meta.varsBytes >= 0 && meta.createdAtEpochMs > 0
+            }
+
+    private val SAFE_ID = Regex("[A-Za-z0-9][A-Za-z0-9-]{0,200}")
 
     /** `20261112-141530-a1b2`：时间可读、后缀防同秒冲突；纯小写字母数字与短横线。 */
     fun newId(nowMs: Long, suffix: String): String {

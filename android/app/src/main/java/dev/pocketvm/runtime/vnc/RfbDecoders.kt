@@ -117,6 +117,12 @@ class RfbDecoders(private val format: PixelFormat = PixelFormat.CLIENT_FORMAT) {
 
     /** 按编码解一个矩形到 [fb]。DesktopSize 伪编码由调用方处理，不进这里。 */
     fun decode(reader: ByteReader, fb: FrameBuffer, rect: Rect, encoding: Int) {
+        // 畸形矩形拒绝：负尺寸/溢出尺寸不许进解码器（行缓冲按宽分配）。
+        if (rect.width < 0 || rect.height < 0 ||
+            rect.width > MAX_RECT_DIMENSION || rect.height > MAX_RECT_DIMENSION
+        ) {
+            throw RfbException("矩形尺寸异常：${rect.width}x${rect.height}")
+        }
         when (encoding) {
             Rfb.ENCODING_RAW -> decodeRaw(reader, fb, rect)
             Rfb.ENCODING_COPY_RECT -> decodeCopyRect(reader, fb, rect)
@@ -253,7 +259,12 @@ class RfbDecoders(private val format: PixelFormat = PixelFormat.CLIENT_FORMAT) {
 
     private fun decodeZrle(reader: ByteReader, fb: FrameBuffer, rect: Rect) {
         val length = reader.readU32()
-        if (length < 0) throw RfbException("ZRLE 数据长度异常：$length")
+        // 长度字段先限幅再分配：畸形/恶意长度不许直接变成大数组（OOM）。
+        // 上限按最大帧缓冲估：8192x8192 原始像素 256MiB，压缩后只会更小，
+        // 64MiB 对单矩形 ZRLE 绰绰有余。
+        if (length < 0 || length > MAX_ZRLE_CHUNK) {
+            throw RfbException("ZRLE 数据长度异常：$length")
+        }
         val compressed = ByteArray(length)
         reader.readFully(compressed, 0, length)
         if (length > 0) pendingChunks.addLast(compressed)
@@ -447,6 +458,8 @@ class RfbDecoders(private val format: PixelFormat = PixelFormat.CLIENT_FORMAT) {
     }
 
     private companion object {
+        const val MAX_ZRLE_CHUNK = 64 * 1024 * 1024
+        const val MAX_RECT_DIMENSION = 8192
         const val HEXTILE_RAW = 1
         const val HEXTILE_BG_SPECIFIED = 2
         const val HEXTILE_FG_SPECIFIED = 4

@@ -36,6 +36,10 @@ class IsoImporter @Inject constructor(
         val part = File(target.parentFile, "${target.name}.${System.nanoTime()}.part")
 
         val total = querySize(uri)
+        // 畸形声明拒绝：负大小说明提供方数据不可信，不开始复制。
+        if (total != null && total < 0) {
+            return Result.failure(IllegalStateException("文件大小异常：$total 字节"))
+        }
         // Fail before the multi-minute copy, not 5 GB into it.
         if (total != null && total > layout.imagesDir.usableSpace) {
             return Result.failure(
@@ -59,6 +63,11 @@ class IsoImporter @Inject constructor(
                         if (read <= 0) break
                         output.write(buffer, 0, read)
                         copied += read
+                        // 实际超出声明大小：提供方撒谎或流被替换，拒绝而非
+                        // 把超额内容当正常镜像落盘（空间预检也会被绕过）。
+                        if (total != null && total > 0 && copied > total) {
+                            error("复制超出声明大小：预期 $total 字节，已读 $copied 字节")
+                        }
                         if (copied - lastReport > 64L * 1024 * 1024) {
                             lastReport = copied
                             onProgress(copied, total)
@@ -122,6 +131,12 @@ class IsoImporter @Inject constructor(
             if (size < 256 * 1024) {
                 part.delete()
                 error("文件只有 $size 字节，不像是 pflash 固件")
+            }
+            // pflash 固件上限 256MiB（virt 64MiB 的四倍余量）：超限多半
+            // 选错了文件（比如整盘镜像），拒绝而不是塞进固件目录。
+            if (size > 256L * 1024 * 1024) {
+                part.delete()
+                error("文件 $size 字节过大，不像是 pflash 固件")
             }
             if (!part.renameTo(target)) {
                 part.copyTo(target, overwrite = true)
