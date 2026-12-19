@@ -45,7 +45,12 @@ class VmPerformanceSchedulerTest {
         readTopology = { topo ?: CpuTopology.Topology(emptyList(), null) },
         applyAffinity = { tid, mask -> affinities += tid to mask; true },
         applyPriority = { tid, priority -> priorities += tid to priority; true },
+        threadAlive = { true },
+        // 假时钟每次前进 60s，越过滞回冷却；滞回本身另有专门用例。
+        nowMs = { fakeNow += 60_000; fakeNow },
     )
+
+    private var fakeNow = 0L
 
     @Test
     fun `arm binds vcpu threads to performance cores and raises priority`() {
@@ -128,6 +133,22 @@ class VmPerformanceSchedulerTest {
 
         assertEquals(listOf(101 to "3"), affinities)
         assertEquals(AffinityMode.EFFICIENCY, s.state.value?.mode)
+    }
+
+    @Test
+    fun `dead tids are dropped from roster not whole batch`() {
+        val affinities = mutableListOf<Pair<Int, String>>()
+        val s = VmPerformanceScheduler(
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            thermalSource = FakeThermal(PowerManager.THERMAL_STATUS_NONE),
+            readTopology = { topology },
+            applyAffinity = { tid, mask -> affinities += tid to mask; true },
+            applyPriority = { _, _ -> true },
+            threadAlive = { it != 102 },
+        )
+        s.arm(listOf(101, 102, 103))
+        assertEquals(listOf(101, 103), affinities.map { it.first })
+        assertEquals(listOf(101, 103), s.state.value?.appliedTids)
     }
 
     @Test

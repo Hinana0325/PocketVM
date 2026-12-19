@@ -81,7 +81,12 @@ class VmPerformanceScheduler(
     private val readTopology: () -> CpuTopology.Topology = { CpuTopology.read() },
     private val applyAffinity: (tid: Int, maskHex: String) -> Boolean = ::applyTasksetAffinity,
     private val applyPriority: (tid: Int, priority: Int) -> Boolean = ::applyThreadPriority,
+    /** 线程存活判定（生产读 /proc/<tid>）；死 TID 下发前剔除，不整批失败。 */
+    private val threadAlive: (Int) -> Boolean = { tid -> java.io.File("/proc/$tid").exists() },
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
+
+    private val hysteresis = ModeHysteresis()
 
     private val _state = MutableStateFlow<PerfState?>(null)
     val state: StateFlow<PerfState?> = _state.asStateFlow()
@@ -127,6 +132,7 @@ class VmPerformanceScheduler(
         runCatching { unregister?.invoke() }
         unregister = null
         currentMode = null
+        hysteresis.reset()
         warnedStatus = PowerManager.THERMAL_STATUS_NONE
         _state.value = null
     }
@@ -145,21 +151,36 @@ class VmPerformanceScheduler(
         if (!armed) return
         val want = ThermalPolicy.modeFor(status)
         val effective = effectiveMode(want, topology)
-        val mask = when (effective) {
+        // 档位没变时不重复执行 taskset：纯温控数字变化（正常→轻微）不值得
+        // 再绑一次核；档位变化（性能↔能效）才真正动手。滞回：冷却期内
+        // 的非紧急翻转压住（温控阈值附近振荡不许绑核跟着抖），SEVERE
+        // 及以上立即降档不等冷却。被压住时状态仍按旧档位报，不谎报生效。
+        val urgent = status >= PowerManager.THERMAL_STATUS_SEVERE
+        val modeChangeDue = effective != currentMode &&
+            (currentMode == null || hysteresis.shouldApply(nowMs(), urgent))
+        val effectiveApplied = if (modeChangeDue) effective else (currentMode ?: effective)
+        val appliedMask = when (effectiveApplied) {
             AffinityMode.PERFORMANCE -> topology?.maskHex
             AffinityMode.EFFICIENCY -> topology?.efficiencyMaskHex
             AffinityMode.OFF -> null
         }
-        // 档位没变时不重复执行 taskset：纯温控数字变化（正常→轻微）不值得
-        // 再绑一次核；档位变化（性能↔能效）才真正动手。
-        val applied = if (mask != null && effective != currentMode) {
+        val applied = if (appliedMask != null && modeChangeDue) {
+            hysteresis.markApplied(nowMs())
+            // 名册：分类排名+上限+死 TID 过滤。arm 传入的都是 vCPU，
+            // 这里再过一遍名册是为了上限与存活过滤统一走一条路。
+            val roster = PerfThreadRoster.select(
+                vcpuTids.map { PerfThread(it, "CPU") },
+                alive = threadAlive,
+            ).map { it.tid }
+            val mask = appliedMask
+            val effective = effectiveApplied
             val priority = if (effective == AffinityMode.PERFORMANCE) {
                 Process.THREAD_PRIORITY_DISPLAY // -4：比 UI 主线程略高，不抢渲染线程
             } else {
                 // 发热时把优先级还给系统：系统已在降频，再抢时间片只会更热。
                 Process.THREAD_PRIORITY_DEFAULT
             }
-            vcpuTids.mapNotNull { tid ->
+            roster.mapNotNull { tid ->
                 val affinityOk = applyAffinity(tid, mask)
                 val priorityOk = applyPriority(tid, priority)
                 if (!affinityOk || !priorityOk) {
@@ -177,31 +198,31 @@ class VmPerformanceScheduler(
             _state.value?.appliedTids ?: emptyList()
         }
         val previousMode = currentMode
-        currentMode = effective
+        currentMode = effectiveApplied
         _state.value = PerfState(
             thermalStatus = status,
-            mode = effective,
+            mode = effectiveApplied,
             vcpuTids = vcpuTids,
-            appliedMaskHex = if (effective == AffinityMode.OFF) null else mask,
+            appliedMaskHex = if (effectiveApplied == AffinityMode.OFF) null else appliedMask,
             appliedTids = applied,
             topology = topology,
         )
         if (previousMode == null) {
             AgentFeed.event(
                 "perf.armed",
-                "mode" to effective.name,
+                "mode" to effectiveApplied.name,
                 "thermal" to ThermalPolicy.label(status),
-                "mask" to (mask ?: "off"),
+                "mask" to (appliedMask ?: "off"),
                 "vcpuTids" to vcpuTids.joinToString(","),
                 "appliedTids" to applied.joinToString(","),
             )
-        } else if (previousMode != effective) {
+        } else if (previousMode != effectiveApplied) {
             AgentFeed.event(
                 "perf.mode_changed",
                 "from" to previousMode.name,
-                "to" to effective.name,
+                "to" to effectiveApplied.name,
                 "thermal" to ThermalPolicy.label(status),
-                "mask" to (mask ?: "off"),
+                "mask" to (appliedMask ?: "off"),
             )
         }
         // SEVERE 及以上每升一级警告一次；降温回落后再升温会重新警告。
@@ -210,8 +231,8 @@ class VmPerformanceScheduler(
             AgentFeed.event(
                 "perf.thermal_warning",
                 "thermal" to ThermalPolicy.label(status),
-                "mode" to effective.name,
-                "advice" to if (effective == AffinityMode.EFFICIENCY) {
+                "mode" to effectiveApplied.name,
+                "advice" to if (effectiveApplied == AffinityMode.EFFICIENCY) {
                     "已把 vCPU 切到能效核降温；过热持续请在控制台停止虚拟机"
                 } else {
                     "无能效核可降，请在控制台停止虚拟机降温"
