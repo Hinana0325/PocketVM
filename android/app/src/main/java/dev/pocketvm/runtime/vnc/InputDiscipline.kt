@@ -24,7 +24,7 @@ class KeyStateTracker {
     /** 释放全部已按键，返回需要发出的抬起 keysym（按下逆序）。 */
     @Synchronized
     fun releaseAll(): List<Int> {
-        val out = pressed.reversed().toList()
+        val out = pressed.toList().reversed()
         pressed.clear()
         return out
     }
@@ -38,7 +38,7 @@ class PointerCoalescer(private val minIntervalMs: Long = 16L) {
 
     data class Pointer(val buttonMask: Int, val x: Int, val y: Int)
 
-    private var lastSentAtMs = Long.MIN_VALUE
+    private var lastSentAtMs = -1_000_000L
     private var lastButtonMask = 0
     private var pending: Pointer? = null
 
@@ -74,7 +74,7 @@ class LogRateBudget(
     private val maxPerWindow: Int = 120,
     private val windowMs: Long = 1_000L,
 ) {
-    private var windowStartMs = Long.MIN_VALUE
+    private var windowStartMs = -1_000_000L
     private var countInWindow = 0
     private var dropped = 0L
 
