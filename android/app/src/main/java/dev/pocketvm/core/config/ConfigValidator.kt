@@ -240,13 +240,18 @@ class ConfigValidator @Inject constructor() {
 
         // Supervision depends on owning these arguments; a user override would
         // silently break stop/log collection instead of failing loudly.
-        val reserved = listOf("-qmp", "-display", "-monitor", "-vnc")
+        // 控制面私有化：这些参数能把监听面开到全网卡或绕过监督，
+        // 升为 ERROR 拦截（审计结论见 docs/idroid-learnings.md 第 5 条）。
+        val reserved = listOf(
+            "-qmp", "-display", "-monitor", "-vnc",
+            "-chardev", "-serial", "-netdev", "-gdb", "-spice", "-daemonize",
+        )
         config.extraArgs.forEach { arg ->
             reserved.firstOrNull { arg == it || arg.startsWith("$it=") }?.let {
                 issues += Issue(
-                    Severity.WARNING,
+                    Severity.ERROR,
                     "RESERVED_ARG",
-                    "附加参数 `$arg` 会覆盖 PocketVM 的 $it 控制通道，日志与停止功能可能失效。",
+                    "附加参数 `$arg` 会覆盖 PocketVM 的 $it 控制通道或把监听面开到局域网，已拦截。请删掉该参数。",
                 )
             }
         }

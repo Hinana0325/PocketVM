@@ -41,6 +41,9 @@ class VmSessionHost @Inject constructor(
     private val sessions = ConcurrentHashMap<String, VmSession>()
     private val reservation = MemoryReservation { deviceMemoryMb() }
 
+    /** 全部停止终端状态与启动代际（迟到自启拒绝、旧回调丢弃）。 */
+    val generation = SessionGeneration()
+
     private val _states = MutableStateFlow<Map<String, VmRuntimeState>>(emptyMap())
     val states: StateFlow<Map<String, VmRuntimeState>> = _states.asStateFlow()
 
@@ -113,6 +116,8 @@ class VmSessionHost @Inject constructor(
             ?: Result.failure(IllegalStateException("虚拟机没有在运行，无法恢复到运行时快照"))
 
     suspend fun start(config: VmConfig): LaunchOutcome {
+        // 显式启动解除全部停止终端状态并发放新代际。
+        generation.beginExplicitStart()
         if (isRunning(config.id)) {
             return LaunchOutcome.Failed("这台虚拟机已经在运行。")
         }
@@ -132,6 +137,12 @@ class VmSessionHost @Inject constructor(
 
     suspend fun stop(vmId: String) {
         sessionOrNull(vmId)?.stop(vmId)
+    }
+
+    /** 全部停止：终端化，迟到的自启请求被拒，直到用户显式再启动。 */
+    suspend fun stopAll() {
+        generation.stopAll()
+        sessions.keys.toList().forEach { sessionOrNull(it)?.stop(it) }
     }
 
     fun exportDiagnostics(vmId: String, config: VmConfig?): Result<java.io.File> =

@@ -58,7 +58,8 @@ class QmpClient(private val socketPath: String) : Closeable {
         reader = BufferedReader(InputStreamReader(s.inputStream))
         writer = BufferedWriter(OutputStreamWriter(s.outputStream))
         // Greeting line: {"QMP": {"version": ..., "capabilities": []}}
-        reader?.readLine() != null
+        // 认领先验身份：socket 上应答的若不是 QMP（残存进程/别的服务），不认领。
+        EndpointIdentity.isQmpGreeting(reader?.readLine())
     } catch (t: Throwable) {
         close()
         false

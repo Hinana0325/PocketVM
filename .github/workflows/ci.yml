@@ -45,3 +45,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest --stacktrace
+
+      # 测试发现完整性门：类数/用例数只许涨不许跌，防整批测试没被发现 CI 还绿。
+      - name: Check test discovery completeness
+        run: bash scripts/check-test-discovery.sh

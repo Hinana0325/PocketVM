@@ -1,0 +1,34 @@
+# 已知问题（随版滚动）
+
+每版更新两栏：旧版已修、仍未修。证据状态分两态：
+`needs-device-evidence`（缺真机证据，方向没问题）与
+`needs-clarification`（信息不足/方向待定）。纯逻辑改动不欠真机，
+欠的只点名具体路径。
+
+## 仍未修 / 未验证（0.11.4）
+
+- [needs-device-evidence] 虚拟 TPM 2.0 真机未验：Windows 里
+  tpm.msc / Get-Tpm 识别、Room v1→v2 真机迁移、开关 UI 观感。
+- [needs-device-evidence] 单 swtpm 会话：两台 VM 同时开 TPM，
+  第二台明确报错，暂不支持多机同开。
+- [needs-clarification] GLib LGPL 合规待 owner 拍板（重链接材料 /
+  改动态链接 / 法务确认）。
+- [needs-device-evidence] 内置 VNC 真机未验：帧率、触控、输入法；
+  0.11.4 输入释放/合并手感未验。
+- [needs-device-evidence] 调度纪律收益、负缓存命中、内存压力
+  阈值（实验性默认值）均未真机标定。
+- [needs-device-evidence] 界面真机视觉、快照/qcow2 转换/多机同跑/
+  调试接口真机验证待做。
+- VNC 回环无密码时本机任意 App 可连 127.0.0.1 看画面发键鼠
+  （Android 回环不按 UID 隔离）；建议设 VNC 密码。根治需 DES
+  后端或私有通道，待 QEMU 重建评估。
+- Android Guest 未到 boot_completed（SurfaceFlinger EGL），
+  GSI 线实验性质，勿当已支持。
+
+## 旧版已修（滚动保留最近三版）
+
+- 0.11.4：extraArgs 保留参数升 ERROR 拦截（此前可把 QMP/VNC
+  监听开到全网卡）；QMP 认领先验 greeting 身份。
+- 0.11.3：虚拟 TPM 2.0 无 UI 开关（靠写死常量）→ 设置开关落地。
+- 0.11.2：调度无名册/滞回、探针无负缓存、畸形输入可致大分配。
+- 0.11.1：杀进程恢复回退栈只有一层、keymap 解压漏检致 VNC 吞字。

@@ -70,7 +70,29 @@ class RfbClient(
         thread.start()
     }
 
+    /** 已按键跟踪：断开/失焦时释放全部，防 guest 里卡修饰键。 */
+    private val keyTracker = KeyStateTracker()
+
+    fun sendKeyDown(keysym: Int) {
+        keyTracker.press(keysym)
+        writeQuietly(buildKeyEvent(true, keysym))
+    }
+
+    fun sendKeyUp(keysym: Int) {
+        keyTracker.release(keysym)
+        writeQuietly(buildKeyEvent(false, keysym))
+    }
+
+    /** 释放全部已按键（失焦/切后台/断开前调用）。 */
+    fun releaseAllKeys() {
+        for (keysym in keyTracker.releaseAll()) {
+            writeQuietly(buildKeyEvent(false, keysym))
+        }
+    }
+
     fun close() {
+        // 关连接前先释放已按键，否则 guest 里修饰键会一直卡住。
+        runCatching { releaseAllKeys() }
         closed = true
         try {
             connection?.close()

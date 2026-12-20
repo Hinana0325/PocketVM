@@ -151,7 +151,7 @@ class ConfigValidatorTest {
     @Test
     fun `overriding the qmp channel is flagged`() {
         val report = validator.validate(input(config = config(extraArgs = listOf("-qmp", "tcp:0.0.0.0:4444"))))
-        assertTrue(report.warnings.any { it.code == "RESERVED_ARG" })
+        assertTrue(report.errors.any { it.code == "RESERVED_ARG" })
     }
 
     @Test

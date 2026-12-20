@@ -1,0 +1,25 @@
+name: 真机验证回执
+description: 在真机上验证某个版本/功能后回执（缺真机证据与方向问题是两种状态）
+title: "[真机] "
+labels: ["needs-device-evidence"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: 验证的版本
+      placeholder: 如 0.11.4 perf 包
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 手机型号与系统版本
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 验证结果
+      description: 验了什么、结果如何、附截图或日志；没验的项也写明
+    validations:
+      required: true

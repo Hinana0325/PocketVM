@@ -1,0 +1,37 @@
+name: 问题报告
+description: 报告 PocketVM 的问题（请带版本、机型与日志）
+title: "[问题] "
+labels: ["needs-clarification"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: PocketVM 版本
+      placeholder: 如 0.11.4
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 手机型号与系统版本
+      placeholder: 如 小米 14 Pro / Android 16
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 一步一步写清怎么触发
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望与实际
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志/诊断包
+      description: 附诊断包或关键日志；没有日志的报告会被标 needs-clarification

@@ -1,6 +1,7 @@
 package dev.pocketvm.diagnostics
 
 import dev.pocketvm.core.model.RunManifest
+import dev.pocketvm.storage.AtomicPublish
 import dev.pocketvm.storage.VmStorageLayout
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -17,12 +18,15 @@ class RunManifestStore @Inject constructor(private val layout: VmStorageLayout) 
     fun write(manifest: RunManifest) {
         val file = layout.manifestFile(manifest.vmId, manifest.runId)
         file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, "${file.name}.tmp")
+        // 事务发布：staging 写完、回读可解析才 rename，半成品不冒充正式清单。
+        val tmp = AtomicPublish.stagingFor(file)
         tmp.writeText(json.encodeToString(RunManifest.serializer(), manifest))
-        if (!tmp.renameTo(file)) {
-            tmp.copyTo(file, overwrite = true)
-            tmp.delete()
+        val published = AtomicPublish.publish(tmp, file) { staging ->
+            runCatching {
+                json.decodeFromString<RunManifest>(staging.readText())
+            }.isSuccess
         }
+        if (!published) tmp.delete()
     }
 
     fun read(vmId: String, runId: String): RunManifest? {
