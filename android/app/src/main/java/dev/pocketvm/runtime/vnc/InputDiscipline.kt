@@ -24,7 +24,7 @@ class KeyStateTracker {
     /** 释放全部已按键，返回需要发出的抬起 keysym（按下逆序）。 */
     @Synchronized
     fun releaseAll(): List<Int> {
-        val out = pressed.reversed()
+        val out = pressed.reversed().toList()
         pressed.clear()
         return out
     }
