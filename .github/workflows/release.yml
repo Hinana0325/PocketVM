@@ -1,7 +1,7 @@
 name: Release
 
 # 打 tag（v*）后自动编译 APK 并创建 GitHub Release。
-# 触发方式：git tag v0.11.3 && git push origin v0.11.3
+# 触发方式：git tag v0.11.4 && git push origin v0.11.4
 # 注意：Release 说明里的版本更新内容是写死的，发新版时记得改下面的 notes。
 
 on:
@@ -77,11 +77,12 @@ jobs:
           - app-debug.apk：标准调试版（包名 dev.pocketvm），可直接安装。
           - app-perf.apk：侧载性能版（包名 dev.pocketvm.debug，非 debuggable、release 运行时、debug 签名），可直接覆盖已装的 debug 版。
 
-          ## 0.11.3 更新内容
-          - 虚拟 TPM 2.0 开关落地：虚拟机设置「显示与高级选项」新增「虚拟 TPM 2.0」开关（默认关，创建向导与编辑页共用），配置持久化，Room v1→v2 迁移给已有虚拟机加 enableTpm 列（默认关、行为不变）。
-          - 开启后启动虚拟机先拉起 swtpm 进程并接 QEMU tpm-tis-device，swtpm 起不来整个启动失败；关机停进程、保留 TPM 状态，状态按虚拟机隔离（快照与复制一并带走），关开关不删状态。
+          ## 0.11.4 更新内容
+          - iDroid 全历史学习十条落地（只借思想不借代码，详见 docs/idroid-learnings.md）：身份握手+generation、事务原子发布、探针分级、内存压力分级（阈值实验性）、控制面审计修复（extraArgs 保留参数拦截）、CI 测试发现门、诊断产品化、输入纪律、Guest 桥接契约、KNOWN-ISSUES 与更新检查形态。
+          - 新增单测覆盖十条纯逻辑，CI 测试发现完整性门防整批测试漏跑。
 
           ## 已知限制（未验证，如实标注）
+          - 十条学习点真机未验：代际守卫、原子发布断电恢复、探针文案、内存阈值、诊断文案、输入手感、更新检查网络层均未上机；CI 只证明编译+单测。
           - TPM 真机未验：Windows 里 tpm.msc / Get-Tpm 能否识别、Room v1→v2 真机迁移、开关 UI 观感，均未上机；CI 只证明编译+单测。
           - 单 swtpm 会话限制：两台虚拟机同时开 TPM 时第二台会明确报错，暂不支持多机同开 TPM。
           - GLib LGPL 合规待定：GLib 等库静态嵌进 swtpm 相关 .so，分发方式待 owner 拍板（重链接材料/改动态链接/法务确认）。
