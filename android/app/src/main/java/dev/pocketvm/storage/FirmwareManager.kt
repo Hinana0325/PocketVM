@@ -49,12 +49,13 @@ class FirmwareManager @Inject constructor(
     }
 
     /**
-     * Name order. The bundle ships three images: `QEMU_EFI-2026.08-TPM2-RELEASE.fd`
-     * (the self-built edk2 2026.08 build with TPM2 enabled, the default pick —
-     * '-' sorts before '.', so it comes before the plain 2026.08 image),
-     * `QEMU_EFI-2026.08.fd` (the plain edk2 2026.08 build) and `QEMU_EFI.fd`
-     * (the 2024.02 fallback). Anything else here was imported by the user and
-     * stays selectable.
+     * 随包三份固件：普通版 `QEMU_EFI-2026.08.fd`、自编 TPM2 版
+     * `QEMU_EFI-2026.08-TPM2-RELEASE.fd`、2024.02 回退版 `QEMU_EFI.fd`。
+     * 列表按文件名排序只为展示稳定，**默认选择绝不能靠排序**（issue #4：
+     * '-' < '.' 让 TPM2 版排第一，0.11.1 起新建虚拟机默认固件被悄悄换成
+     * 未经 Linux 客户机真机验证的自编版，Alpine 启动闪退）。默认走
+     * [pickDefaultFirmware] 的显式优先级：TPM 关用普通版，开才用 TPM2 版。
+     * 用户导入的其他固件仍可手动选。
      */
     private fun scan(): List<File> = layout.firmwareDir
         .listFiles()
@@ -63,16 +64,57 @@ class FirmwareManager @Inject constructor(
         ?.sortedBy { it.name }
         ?: emptyList()
 
+    /** 新建虚拟机的默认固件（TPM 默认关，即普通版）。 */
+    fun defaultFirmware(enableTpm: Boolean = false): File? =
+        pickDefaultFirmware(available(), enableTpm)
+
     fun resolve(config: VmConfig): File? {
         // A configured path is only trusted when the file can actually serve as
         // a pflash image. The old 2 MiB -bios file exists and is readable, so a
         // plain isFile() check kept returning it and the bundled 64 MiB image
         // was never extracted.
-        config.firmwareCodePath?.let { path ->
-            val file = File(path)
-            if (file.isFile && file.length() >= MIN_PFLASH_BYTES) return file
+        val configured = config.firmwareCodePath?.let { path ->
+            File(path).takeIf { it.isFile && it.length() >= MIN_PFLASH_BYTES }
         }
-        return available().firstOrNull()
+        if (configured != null) {
+            // 随包普通版/TPM2 版这一对按 TPM 开关自动对齐：0.11.1–0.11.4
+            // 新建的虚拟机把 TPM2 版写死进了配置，TPM 没开时改回普通版
+            // 自愈（issue #4）；开了 TPM 却配普通版则换 TPM2 版，否则
+            // 固件里没有 TPM2 表、客户机认不到 TPM。用户导入的其他固件
+            // 是显式选择，不动。
+            val pair = when {
+                !config.enableTpm && configured.name == TPM2_FIRMWARE ->
+                    available().firstOrNull { it.name == PLAIN_FIRMWARE }
+                config.enableTpm && configured.name == PLAIN_FIRMWARE ->
+                    available().firstOrNull { it.name == TPM2_FIRMWARE }
+                else -> null
+            }
+            return pair ?: configured
+        }
+        return defaultFirmware(config.enableTpm)
+    }
+
+    companion object {
+        const val PLAIN_FIRMWARE = "QEMU_EFI-2026.08.fd"
+        const val TPM2_FIRMWARE = "QEMU_EFI-2026.08-TPM2-RELEASE.fd"
+        const val FALLBACK_FIRMWARE = "QEMU_EFI.fd"
+
+        /**
+         * 默认固件显式优先级，纯函数供单测：TPM 开优先 TPM2 版、关优先
+         * 普通版，其次另一份 2026.08、2024.02 回退版，最后才是列表第一份
+         * （只有用户导入固件时）。绝不靠文件名排序决定默认。
+         */
+        internal fun pickDefaultFirmware(files: List<File>, enableTpm: Boolean): File? {
+            val priority = if (enableTpm) {
+                listOf(TPM2_FIRMWARE, PLAIN_FIRMWARE, FALLBACK_FIRMWARE)
+            } else {
+                listOf(PLAIN_FIRMWARE, FALLBACK_FIRMWARE, TPM2_FIRMWARE)
+            }
+            for (name in priority) {
+                files.firstOrNull { it.name == name }?.let { return it }
+            }
+            return files.firstOrNull()
+        }
     }
 
     fun prepare(config: VmConfig, vars: File): FirmwareResult {

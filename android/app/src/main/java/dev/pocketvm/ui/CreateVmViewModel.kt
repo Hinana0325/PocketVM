@@ -142,7 +142,7 @@ class CreateVmViewModel @AssistedInject constructor(
         if (current.draft != null && !current.editing) return
         viewModelScope.launch {
             val firmware = withContext(Dispatchers.IO) {
-                firmwareManager.available().firstOrNull()?.absolutePath
+                firmwareManager.defaultFirmware()?.absolutePath
             }
             // P2：新建默认值先读偏好（上一次新建时用的 CPU/内存/磁盘），
             // 没记过再用写死的默认值/建议内存。

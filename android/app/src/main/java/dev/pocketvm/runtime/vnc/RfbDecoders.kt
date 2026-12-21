@@ -54,6 +54,20 @@ class ByteArrayReader(
 data class Rect(val x: Int, val y: Int, val width: Int, val height: Int) {
     val right: Int get() = x + width
     val bottom: Int get() = y + height
+
+    /**
+     * 与 [boundsWidth]x[boundsHeight] 画布取交集，完全在外或退化返回 null。
+     * 分辨率切换瞬间旧尺寸脏区可能越界，Bitmap.setPixels 越界直接抛
+     * 异常崩 App（issue #4），拷像素前必须先钳到画布内。
+     */
+    fun intersect(boundsWidth: Int, boundsHeight: Int): Rect? {
+        val left = maxOf(x, 0)
+        val top = maxOf(y, 0)
+        val r = minOf(right, boundsWidth)
+        val b = minOf(bottom, boundsHeight)
+        if (r <= left || b <= top) return null
+        return Rect(left, top, r - left, b - top)
+    }
 }
 
 /** 客户机帧缓冲：ARGB 像素数组。尺寸变化时整体重建（内容由全量更新补齐）。 */
