@@ -27,6 +27,10 @@
 
 ## 旧版已修（滚动保留最近三版）
 
+- 未发布（issue #4）：默认固件靠文件名排序误选自编 TPM2 版（Alpine
+  启动闪退嫌疑）→ 显式优先级、TPM 关自动用普通版；配置只存 Room
+  致卸载重装复制目录不识别 → config.json 镜像 + 孤儿补导入；
+  启动异常无兜底崩 App → ViewModel 转提示。真机复验待 reporter。
 - 0.11.4：extraArgs 保留参数升 ERROR 拦截（此前可把 QMP/VNC
   监听开到全网卡）；QMP 认领先验 greeting 身份。
 - 0.11.3：虚拟 TPM 2.0 无 UI 开关（靠写死常量）→ 设置开关落地。

@@ -15,7 +15,7 @@ import javax.inject.Inject
  * files/                       ← getExternalFilesDir(), FUSE
  *   vms/<vmId>/disk.qcow2
  *   vms/<vmId>/vars.fd           UEFI variable store, one per VM
- *   vms/<vmId>/config.json       旧版配置（P2 起只读迁移源，一手存储是 Room）
+ *   vms/<vmId>/config.json       配置镜像（Room 是一手存储，镜像供卸载重装迁移）
  *   vms/<vmId>/logs/run-<id>.log
  *   vms/<vmId>/logs/run-<id>.json
  *   vms/<vmId>/logs/run-<id>.watchdog.jsonl   运行看门狗时间线（5 秒一拍）
@@ -65,9 +65,9 @@ class VmStorageLayout @Inject constructor(@ApplicationContext context: Context) 
     fun varsFile(vmId: String): File = File(vmDir(vmId), "vars.fd")
 
     /**
-     * 旧版 config.json 的位置。P2 起只读迁移源（Room 是一手存储）：
-     * 首次启动把这里读进 Room，之后不再写入；文件留在磁盘上，
-     * 一是迁移失败时可手动恢复，二是删虚拟机时整目录一起删。
+     * config.json 镜像的位置。Room 是一手存储，每次保存同步一份镜像到
+     * 这里；卸载重装后复制回来的目录靠它被重新识别（issue #4）。
+     * 删虚拟机时整目录一起删。
      */
     fun configFile(vmId: String): File = File(vmDir(vmId), "config.json")
 

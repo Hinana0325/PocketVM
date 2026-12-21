@@ -65,7 +65,10 @@ jobs:
       - name: Build APKs
         working-directory: android
         run: |
-          ./gradlew :app:assembleDebug :app:assemblePerf -PpvmSideBySide=true --stacktrace
+          # 必须分开两次调用：-PpvmSideBySide 是全局属性，同一次调用会给
+          # debug 包也加 .debug 后缀，两个包就都不是 dev.pocketvm 了。
+          ./gradlew :app:assembleDebug --stacktrace
+          ./gradlew :app:assemblePerf -PpvmSideBySide=true --stacktrace
 
       - name: Create GitHub Release
         env:
@@ -75,7 +78,7 @@ jobs:
             --title "PocketVM ${{ github.ref_name }}" \
             --notes "## 安装包说明
           - app-debug.apk：标准调试版（包名 dev.pocketvm），可直接安装。
-          - app-perf.apk：侧载性能版（包名 dev.pocketvm.debug，非 debuggable、release 运行时、debug 签名），可直接覆盖已装的 debug 版。
+          - app-perf.apk：侧载性能版（包名 dev.pocketvm.debug，非 debuggable、release 运行时、与 debug 版同一把签名）。注意它与 debug 版是两个应用、数据目录分开，不能互相覆盖；要保留虚拟机请一直装同一个包，换包前先备份 Android/data/<包名>/files 目录。
 
           ## 0.11.4 更新内容
           - iDroid 全历史学习十条落地（只借思想不借代码，详见 docs/idroid-learnings.md）：身份握手+generation、事务原子发布、探针分级、内存压力分级（阈值实验性）、控制面审计修复（extraArgs 保留参数拦截）、CI 测试发现门、诊断产品化、输入纪律、Guest 桥接契约、KNOWN-ISSUES 与更新检查形态。

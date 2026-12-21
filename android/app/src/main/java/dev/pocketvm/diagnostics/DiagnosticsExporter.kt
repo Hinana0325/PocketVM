@@ -39,8 +39,8 @@ class DiagnosticsExporter @Inject constructor(
     }
 
     /**
-     * [config] 是调用方从 Room 读到的当前配置：P2 起磁盘上的 config.json
-     * 不再更新（只读迁移源），包里的 config.json 必须写 live 配置才可信。
+     * [config] 是调用方从 Room 读到的当前配置：包里的 config.json 写
+     * live 配置才可信（磁盘镜像与它同步，但导出不依赖镜像是否写成功）。
      * 传 null 时回退到磁盘文件（虚拟机已删、或旧版调用）。
      */
     fun export(
