@@ -48,7 +48,7 @@ cd android
 | TPM 2.0（swtpm 阶段 2）、多机同跑、快照、VM 复制、调试接口 | main 未发版，真机验证待做 |
 | GPU / KVM 加速 | 不在范围（KVM 仅只读探测） |
 
-控制台没有内置 VNC 画面：用桌面 VNC 客户端经 `adb forward` 连接。
+控制台「画面」Tab 内置 VNC 客户端（自研 RFB，触控/按键面板/滚轮缩放/Send text/剪贴板同步）；外部 VNC 客户端（经 `adb forward`）保留为高级选项。
 
 ## 已知限制
 

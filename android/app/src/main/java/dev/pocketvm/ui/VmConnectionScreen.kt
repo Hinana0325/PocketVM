@@ -42,7 +42,7 @@ import dev.pocketvm.ui.theme.PocketTokens
  * 内容与原概览页的 VNC 卡一字不改，只是换了个位置；「在 Shell 中引导
  * Windows」是控制台操作，不属于连接信息，仍留在概览页的控制指令卡里。
  *
- * 画面本身不在 App 里渲染（PocketVM 没有内置 VNC 视图），这里只给连接信息。
+ * App 内「画面」Tab 已有内置 VNC 画面；这里只给连接信息与外部客户端入口。
  */
 @Composable
 fun VmConnectionScreen(
@@ -100,10 +100,10 @@ fun VmConnectionScreen(
 
             SectionCard(
                 title = "虚拟机画面（VNC）",
-                subtitle = "App 不渲染画面，用外部 RFB 客户端连接",
+                subtitle = "控制台「画面」Tab 可直连；也可用外部 RFB 客户端连接",
             ) {
-                // Stitch 的「Windows 桌面预览 + 任务管理器」是假图：PocketVM 没有
-                // 内置 VNC 画面渲染，这里不画假桌面，只放一个诚实的占位说明。
+                // Stitch 的「Windows 桌面预览 + 任务管理器」是假图：内置画面在
+                // 控制台「画面」Tab，这里不画假桌面，只放外部客户端的连接信息。
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -134,7 +134,7 @@ fun VmConnectionScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            "本应用不内置 VNC 画面渲染",
+                            "外部连接地址（内置画面见控制台「画面」Tab）",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

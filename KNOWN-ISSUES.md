@@ -14,7 +14,9 @@
 - [needs-clarification] GLib LGPL 合规待 owner 拍板（重链接材料 /
   改动态链接 / 法务确认）。
 - [needs-device-evidence] 内置 VNC 真机未验：帧率、触控、输入法；
-  0.11.4 输入释放/合并手感未验。
+  0.11.4 输入释放/合并手感未验。阶段 2/3（粘滞修饰键/功能键/Send text、
+  双指缩放平移/滚轮/长按右键、剪贴板双向同步默认关、33ms 请求节流、
+  脏矩形合并）单测已过，手势/剪贴板真机行为待验。
 - [needs-device-evidence] 调度纪律收益、负缓存命中、内存压力
   阈值（实验性默认值）均未真机标定。
 - [needs-device-evidence] 界面真机视觉、快照/qcow2 转换/多机同跑/

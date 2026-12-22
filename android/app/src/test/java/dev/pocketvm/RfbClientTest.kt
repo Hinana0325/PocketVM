@@ -105,6 +105,7 @@ class RfbClientTest {
         val pipe = pipe()
         val serverError = arrayOfNulls<Throwable>(1)
         val inputEvents = arrayOfNulls<ByteArray>(1)
+        val serverReadFull = CountDownLatch(1)
         val serverThread = Thread {
             try {
                 run {
@@ -154,6 +155,7 @@ class RfbClientTest {
                     // 改尺寸后应是全量请求
                     val fullAgain = readFully(input, 10)
                     check(fullAgain[1].toInt() == 0)
+                    serverReadFull.countDown()
                     // 客户端发来的指针 + 按键事件
                     inputEvents[0] = readFully(input, 6 + 8)
                 }
@@ -178,6 +180,8 @@ class RfbClientTest {
         // 改尺寸后帧缓冲重建为 2x2 黑
         assertEquals(4, listener.lastPixels?.size)
 
+        // 等假服务端读完全量请求再发输入：帧间隔节流下请求与输入可能乱序。
+        assertTrue(serverReadFull.await(5, TimeUnit.SECONDS))
         client.sendPointer(Rfb.BUTTON_LEFT, 3, 1)
         client.sendKeyTap(listOf(Rfb.KEYSYM_RETURN))
         serverThread.join(5_000)

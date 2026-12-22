@@ -117,3 +117,35 @@ class FrameCopyCounter {
         return "帧 $frames，平均拷贝 ${"%.1f".format(avgCopies)} 次/帧，${"%.0f".format(avgKb)} KB/帧"
     }
 }
+
+/**
+ * 剪贴板双向同步的回路抑制（阶段 3，纯逻辑）。
+ *
+ * 宿主把 guest 发来的文本写入系统剪贴板后会再触发宿主剪贴板监听，
+ * 必须认出来丢掉，否则会立刻把同一段文本回敬给 guest，形成死循环；
+ * 反过来，宿主刚发给 guest 的文本被 guest 回传时同理。
+ * 剪贴板同步默认关闭，只有用户打开开关后 UI 才会调用这里。
+ */
+class ClipboardBridge {
+    private var lastFromGuest: String? = null
+    private var lastSentToGuest: String? = null
+
+    /** guest → 宿主：返回 true 表示应写入宿主剪贴板。 */
+    fun onGuestText(text: String): Boolean {
+        if (text.isEmpty() || text == lastFromGuest) return false
+        lastFromGuest = text
+        return text != lastSentToGuest
+    }
+
+    /** 宿主 → guest：返回 true 表示应发 ClientCutText。 */
+    fun onHostText(text: String): Boolean {
+        if (text.isEmpty() || text == lastSentToGuest) return false
+        lastSentToGuest = text
+        return text != lastFromGuest
+    }
+
+    fun reset() {
+        lastFromGuest = null
+        lastSentToGuest = null
+    }
+}

@@ -56,6 +56,49 @@ data class Rect(val x: Int, val y: Int, val width: Int, val height: Int) {
     val bottom: Int get() = y + height
 }
 
+/**
+ * 脏矩形合并（阶段 3）：先把每块裁剪到帧缓冲内并丢掉空矩形，
+ * 再把相交或紧贴的矩形反复合并成外接矩形，直到不再变化。
+ *
+ * 一帧里常有多个互相重叠的小脏区（光标 + 文字 + 窗口），逐块 setPixels
+ * 会重复拷同一片像素；合并后每块只拷一次。脏区数量通常只有个位数，
+ * 迭代式 O(n²) 足够快。
+ */
+fun mergeDirtyRects(rects: List<Rect>, width: Int, height: Int): List<Rect> {
+    if (width <= 0 || height <= 0) return emptyList()
+    val current = ArrayList<Rect>(rects.size)
+    for (r in rects) {
+        val x0 = r.x.coerceIn(0, width)
+        val y0 = r.y.coerceIn(0, height)
+        val x1 = r.right.coerceIn(0, width)
+        val y1 = r.bottom.coerceIn(0, height)
+        if (x1 > x0 && y1 > y0) current.add(Rect(x0, y0, x1 - x0, y1 - y0))
+    }
+    var merged = true
+    while (merged) {
+        merged = false
+        outer@ for (i in current.indices) {
+            for (j in i + 1 until current.size) {
+                val a = current[i]
+                val b = current[j]
+                val overlapX = a.x <= b.right && b.x <= a.right
+                val overlapY = a.y <= b.bottom && b.y <= a.bottom
+                if (overlapX && overlapY) {
+                    val x0 = minOf(a.x, b.x)
+                    val y0 = minOf(a.y, b.y)
+                    val x1 = maxOf(a.right, b.right)
+                    val y1 = maxOf(a.bottom, b.bottom)
+                    current[i] = Rect(x0, y0, x1 - x0, y1 - y0)
+                    current.removeAt(j)
+                    merged = true
+                    break@outer
+                }
+            }
+        }
+    }
+    return current
+}
+
 /** 客户机帧缓冲：ARGB 像素数组。尺寸变化时整体重建（内容由全量更新补齐）。 */
 class FrameBuffer(width: Int, height: Int) {
     var width: Int = width

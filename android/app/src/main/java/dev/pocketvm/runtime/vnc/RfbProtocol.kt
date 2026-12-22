@@ -43,6 +43,7 @@ object Rfb {
     const val MSG_FRAMEBUFFER_UPDATE_REQUEST = 3
     const val MSG_KEY_EVENT = 4
     const val MSG_POINTER_EVENT = 5
+    const val MSG_CLIENT_CUT_TEXT = 6
 
     // 服务端消息类型
     const val MSG_FRAMEBUFFER_UPDATE = 0
@@ -62,10 +63,24 @@ object Rfb {
     const val KEYSYM_TAB = 0xFF09
     const val KEYSYM_RETURN = 0xFF0D
     const val KEYSYM_ESCAPE = 0xFF1B
+    const val KEYSYM_HOME = 0xFF50
+    const val KEYSYM_LEFT = 0xFF51
+    const val KEYSYM_UP = 0xFF52
+    const val KEYSYM_RIGHT = 0xFF53
+    const val KEYSYM_DOWN = 0xFF54
+    const val KEYSYM_PAGE_UP = 0xFF55
+    const val KEYSYM_PAGE_DOWN = 0xFF56
+    const val KEYSYM_END = 0xFF57
+    const val KEYSYM_INSERT = 0xFF63
+    const val KEYSYM_F1 = 0xFFBE
     const val KEYSYM_SHIFT_L = 0xFFE1
     const val KEYSYM_CONTROL_L = 0xFFE3
     const val KEYSYM_ALT_L = 0xFFE9
+    const val KEYSYM_SUPER_L = 0xFFEB
     const val KEYSYM_DELETE = 0xFFFF
+
+    /** 单次剪贴板文本字节上限（ClientCutText / ServerCutText 共用，畸形输入拒绝）。 */
+    const val MAX_CUT_TEXT_BYTES = 64 * 1024
 }
 
 /** RFB PixelFormat（16 字节）。 */
@@ -354,6 +369,38 @@ fun buildKeyTap(keysyms: List<Int>): ByteArray {
         offset += 8
     }
     return out
+}
+
+/**
+ * ClientCutText（客户端 → 服务端剪贴板，RFB 消息类型 6）。
+ *
+ * RFB 规范写 ISO 8859-1，但自家 QEMU 与主流实现走 UTF-8，这里统一 UTF-8；
+ * 超过 [Rfb.MAX_CUT_TEXT_BYTES] 按 UTF-8 字符边界截断，不切断多字节字符。
+ * 默认关闭剪贴板同步，只在用户打开开关后由 UI 调用。
+ */
+fun buildClientCutText(text: String): ByteArray {
+    val body = truncateUtf8(text, Rfb.MAX_CUT_TEXT_BYTES)
+    val out = ByteArray(8 + body.size)
+    out[0] = Rfb.MSG_CLIENT_CUT_TEXT.toByte()
+    // 1..3 padding
+    putU32(out, 4, body.size)
+    body.copyInto(out, 8)
+    return out
+}
+
+/** 按 UTF-8 字节上限截断字符串，只在完整码点边界截断。 */
+fun truncateUtf8(text: String, maxBytes: Int): ByteArray {
+    if (maxBytes <= 0 || text.isEmpty()) return ByteArray(0)
+    val out = java.io.ByteArrayOutputStream(minOf(maxBytes, text.length))
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        val encoded = String(Character.toChars(cp)).toByteArray(Charsets.UTF_8)
+        if (out.size() + encoded.size > maxBytes) break
+        out.write(encoded)
+        i += Character.charCount(cp)
+    }
+    return out.toByteArray()
 }
 
 /**

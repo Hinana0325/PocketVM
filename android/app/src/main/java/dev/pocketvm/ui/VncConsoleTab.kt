@@ -1,22 +1,32 @@
 package dev.pocketvm.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,13 +38,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,29 +55,46 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import dev.pocketvm.ui.theme.PocketTokens
 import dev.pocketvm.core.model.VmConfig
+import dev.pocketvm.runtime.vnc.ClipboardBridge
+import dev.pocketvm.runtime.vnc.FitLayout
 import dev.pocketvm.runtime.vnc.FrameBuffer
+import dev.pocketvm.runtime.vnc.GestureCommand
 import dev.pocketvm.runtime.vnc.Rect
 import dev.pocketvm.runtime.vnc.Rfb
 import dev.pocketvm.runtime.vnc.RfbClient
-import dev.pocketvm.runtime.vnc.fitLayout
+import dev.pocketvm.runtime.vnc.StickyModifiers
+import dev.pocketvm.runtime.vnc.TouchGestureMachine
+import dev.pocketvm.runtime.vnc.ViewTransform
+import dev.pocketvm.runtime.vnc.WheelAccumulator
 import dev.pocketvm.runtime.vnc.mapToGuest
+import dev.pocketvm.runtime.vnc.panBy
+import dev.pocketvm.runtime.vnc.zoomAround
+import dev.pocketvm.runtime.vnc.zoomedLayout
 import dev.pocketvm.ui.icons.PocketVmIcons
+import dev.pocketvm.ui.theme.PocketTokens
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * 控制台「画面」Tab：内置 VNC（自研 RFB 客户端，见 docs/vnc-builtin-plan.md）。
  *
- * 阶段 1：等比缩放（黑边）显示、绝对定位触控（点按/拖动=左键）、
- * 软键盘逐字 keysym。只连本机 127.0.0.1 的 QEMU VNC 端口，与外部
- * 客户端共存（shared 连接）。离开 Tab 即断开，不占后台。
+ * 阶段 1：等比缩放（黑边）显示、单指左键（点按/拖动）、软键盘逐字 keysym。
+ * 阶段 2：粘滞修饰键面板（Ctrl/Alt/Shift/Win）、功能键/方向键、Ctrl+Alt+Del
+ *         （走 QMP send-key 通道）、长按/双指点按右键、双指滑动滚轮、
+ *         双指捏合缩放（放大后双指平移）、Send text 整段文本逐字发送。
+ * 阶段 3：剪贴板双向同步（默认关，用户打开才同步，回路抑制）、
+ *         更新请求 30 fps 节流、脏矩形合并（在 RfbClient 层）。
+ *
+ * 只连本机 127.0.0.1 的 QEMU VNC 端口，与外部 VNC 客户端共存（shared 连接）。
+ * 离开 Tab 即断开，不占后台。
  */
 @Composable
 fun VncConsoleTab(
     vm: VmConfig,
     running: Boolean,
     vncPort: Int,
+    onGuestCombo: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (!running) {
@@ -72,7 +102,7 @@ fun VncConsoleTab(
             icon = PocketVmIcons.Tv,
             title = "虚拟机未运行",
             subtitle = "启动虚拟机后，这里直接显示客户机画面（内置 VNC），" +
-                "点按拖动操作鼠标，键盘按钮唤起软键盘逐字输入。",
+                "单指点按/拖动操作鼠标，长按或双指点按是右键。",
             modifier = modifier,
         )
         return
@@ -88,6 +118,45 @@ fun VncConsoleTab(
         onDispose { session.close() }
     }
 
+    val context = LocalContext.current
+    val clipboardManager = remember(context) {
+        context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    }
+    val clipboardBridge = remember(session) { ClipboardBridge() }
+    var clipboardSync by remember(vm.id) { mutableStateOf(false) }
+
+    // guest → 宿主：收到的 ServerCutText 记录在 VncSession 里，这里在用户打开
+    // 剪贴板同步开关后才写进系统剪贴板；关闭时只记入回路抑制、不写。
+    LaunchedEffect(session, session.clipboardSeq) {
+        val text = session.serverClipboardText ?: return@LaunchedEffect
+        val shouldWrite = clipboardBridge.onGuestText(text)
+        if (shouldWrite && clipboardSync) {
+            runCatching {
+                clipboardManager?.setPrimaryClip(ClipData.newPlainText("PocketVM", text))
+            }
+        }
+    }
+
+    // 宿主 → guest：同步开关打开期间监听系统剪贴板变化，跳过 guest 回传的回路。
+    DisposableEffect(clipboardSync, session, clipboardManager) {
+        val manager = clipboardManager
+        if (!clipboardSync || manager == null) {
+            onDispose { }
+        } else {
+            val listener = ClipboardManager.OnPrimaryClipChangedListener {
+                val text = runCatching {
+                    manager.primaryClip?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)?.coerceToText(context)?.toString()
+                }.getOrNull()
+                if (!text.isNullOrEmpty() && clipboardBridge.onHostText(text)) {
+                    session.sendClientCutText(text)
+                }
+            }
+            manager.addPrimaryClipChangedListener(listener)
+            onDispose { manager.removePrimaryClipChangedListener(listener) }
+        }
+    }
+
     var keyboardOn by remember(vm.id) { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -98,6 +167,22 @@ fun VncConsoleTab(
         } else {
             keyboardController?.hide()
         }
+    }
+
+    // 缩放/平移视图（每个会话独立）；sticky 粘滞修饰键与 session 同寿命。
+    val view = remember(session) { mutableStateOf(ViewTransform()) }
+    val sticky = remember(session) { StickyModifiers() }
+    var stickyVersion by remember(session) { mutableIntStateOf(0) }
+    var showSendText by remember(vm.id) { mutableStateOf(false) }
+
+    fun sendPanelKey(keysym: Int) {
+        session.sendKeyTap(sticky.apply(keysym))
+        stickyVersion++
+    }
+
+    fun toggleSticky(keysym: Int) {
+        sticky.toggle(keysym)
+        stickyVersion++
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -133,33 +218,121 @@ fun VncConsoleTab(
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
+                    .clipToBounds()
                     .pointerInput(session) {
+                        val machine = TouchGestureMachine(
+                            touchSlopPx = 12.dp.toPx(),
+                            longPressMs = 500L,
+                        )
+                        val wheel = WheelAccumulator(stepPx = 24.dp.toPx())
+
+                        fun layoutNow(): FitLayout? {
+                            val fw = session.fbWidth
+                            val fh = session.fbHeight
+                            if (fw <= 0 || fh <= 0) return null
+                            return zoomedLayout(
+                                size.width.toFloat(), size.height.toFloat(),
+                                fw, fh, view.value,
+                            )
+                        }
+
+                        fun toGuest(x: Float, y: Float): Pair<Int, Int>? {
+                            val fw = session.fbWidth
+                            val fh = session.fbHeight
+                            val layout = layoutNow() ?: return null
+                            return mapToGuest(x, y, layout, fw, fh)
+                        }
+
+                        fun sendPointer(mask: Int, x: Float, y: Float) {
+                            val guest = toGuest(x, y) ?: return
+                            session.sendPointer(mask, guest.first, guest.second)
+                        }
+
+                        fun execute(commands: List<GestureCommand>) {
+                            for (cmd in commands) {
+                                when (cmd) {
+                                    is GestureCommand.Hover ->
+                                        sendPointer(0, cmd.x, cmd.y)
+                                    is GestureCommand.TapLeft -> {
+                                        sendPointer(Rfb.BUTTON_LEFT, cmd.x, cmd.y)
+                                        sendPointer(0, cmd.x, cmd.y)
+                                    }
+                                    is GestureCommand.TapRight -> {
+                                        sendPointer(Rfb.BUTTON_RIGHT, cmd.x, cmd.y)
+                                        sendPointer(0, cmd.x, cmd.y)
+                                    }
+                                    is GestureCommand.DragStart ->
+                                        sendPointer(Rfb.BUTTON_LEFT, cmd.x, cmd.y)
+                                    is GestureCommand.DragMove ->
+                                        sendPointer(Rfb.BUTTON_LEFT, cmd.x, cmd.y)
+                                    is GestureCommand.DragEnd ->
+                                        sendPointer(0, cmd.x, cmd.y)
+                                    is GestureCommand.TwoFingerTransform -> {
+                                        val fw = session.fbWidth
+                                        val fh = session.fbHeight
+                                        if (fw <= 0 || fh <= 0) continue
+                                        val cw = size.width.toFloat()
+                                        val ch = size.height.toFloat()
+                                        val current = view.value
+                                        if (abs(cmd.scale - 1f) > 0.01f) {
+                                            // 捏合：以两指质心为焦点缩放。
+                                            view.value = zoomAround(
+                                                current, cmd.scale, cmd.cx, cmd.cy,
+                                                cw, ch, fw, fh,
+                                            )
+                                        } else if (current.zoom > ViewTransform.MIN_ZOOM + 0.001f) {
+                                            // 已放大：双指拖动平移画面（边界内）。
+                                            view.value = panBy(
+                                                current, cmd.dx, cmd.dy,
+                                                cw, ch, fw, fh,
+                                            )
+                                        } else {
+                                            // 未放大：双指上下滑动 = 滚轮。
+                                            val steps = wheel.onScroll(cmd.dy)
+                                            if (steps != 0) {
+                                                val guest = toGuest(cmd.cx, cmd.cy)
+                                                if (guest != null) {
+                                                    session.sendWheel(steps, guest.first, guest.second)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        suspend fun AwaitPointerEventScope.dispatch(event: androidx.compose.ui.input.pointer.PointerEvent) {
+                            for (change: PointerInputChange in event.changes) {
+                                execute(
+                                    machine.onPointer(
+                                        id = change.id.value,
+                                        x = change.position.x,
+                                        y = change.position.y,
+                                        pressed = change.pressed,
+                                        previousPressed = change.previousPressed,
+                                        timeMs = change.uptimeMillis,
+                                    ),
+                                )
+                            }
+                            execute(machine.onLongPressTimeout(SystemClock.uptimeMillis()))
+                            event.changes.forEach { it.consume() }
+                        }
+
                         awaitPointerEventScope {
                             while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull() ?: continue
-                                val layout = fitLayout(
-                                    size.width.toFloat(), size.height.toFloat(),
-                                    session.fbWidth, session.fbHeight,
-                                )
-                                val guest = mapToGuest(
-                                    change.position.x, change.position.y,
-                                    layout, session.fbWidth, session.fbHeight,
-                                ) ?: continue
-                                when (event.type) {
-                                    PointerEventType.Press -> session.sendPointer(
-                                        Rfb.BUTTON_LEFT, guest.first, guest.second,
-                                    )
-                                    PointerEventType.Move -> session.sendPointer(
-                                        if (change.pressed) Rfb.BUTTON_LEFT else 0,
-                                        guest.first, guest.second,
-                                    )
-                                    PointerEventType.Release -> session.sendPointer(
-                                        0, guest.first, guest.second,
-                                    )
-                                    else -> Unit
+                                val deadline = machine.pendingLongPressDeadlineMs()
+                                val event = if (deadline == null) {
+                                    awaitPointerEvent()
+                                } else {
+                                    val remaining = (deadline - SystemClock.uptimeMillis()).coerceAtLeast(0L)
+                                    withTimeoutOrNull(remaining) { awaitPointerEvent() }
                                 }
-                                change.consume()
+                                if (event == null) {
+                                    // 长按计时到点：发右键；之后继续等抬手。
+                                    execute(machine.onLongPressTimeout(SystemClock.uptimeMillis()))
+                                } else {
+                                    dispatch(event)
+                                }
                             }
                         }
                     },
@@ -168,10 +341,10 @@ fun VncConsoleTab(
                 @Suppress("UNUSED_EXPRESSION")
                 session.frameTick.intValue
                 val image = session.imageBitmap
-                if (image != null && session.fbWidth > 0 && session.fbHeight > 0) {
-                    val layout = fitLayout(
-                        size.width, size.height, session.fbWidth, session.fbHeight,
-                    )
+                val fw = session.fbWidth
+                val fh = session.fbHeight
+                if (image != null && fw > 0 && fh > 0) {
+                    val layout = zoomedLayout(size.width, size.height, fw, fh, view.value)
                     synchronized(session.lock) {
                         drawImage(
                             image = image,
@@ -196,7 +369,8 @@ fun VncConsoleTab(
                 )
             }
             // 隐藏输入框接软键盘：哨兵空格让退格可感知，组词中不发送，
-            // 提交后逐字转 keysym 并重置。阶段 1 以 ASCII 为准。
+            // 提交后逐字转 keysym 并重置。非 ASCII 走 Unicode keysym，
+            // QEMU usb-kbd 键表大概率丢弃，仍以 ASCII 为准。
             var fieldValue by remember(session) {
                 mutableStateOf(TextFieldValue(SENTINEL, selection = TextRange(1)))
             }
@@ -225,17 +399,230 @@ fun VncConsoleTab(
             )
         }
 
-        Text(
-            "点按/拖动 = 鼠标左键（绝对定位）；键盘逐字发送，Shift 字符自动组合。" +
-                "右键、滚轮、修饰键面板在阶段 2。外部 VNC 客户端仍可同时连接。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = PocketTokens.Spacing.lg, vertical = PocketTokens.Spacing.sm),
+        // ---- 阶段 2/3 输入面板 ----
+        val latched = remember(stickyVersion) { sticky.latchedKeysyms() }
+        val connected = session.status is VncStatus.Connected
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = PocketTokens.Spacing.lg, vertical = PocketTokens.Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
+        ) {
+            // 第一行：粘滞修饰键 + Ctrl+Alt+Del + Send text + 剪贴板同步开关。
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(
+                    Rfb.KEYSYM_CONTROL_L to "Ctrl",
+                    Rfb.KEYSYM_ALT_L to "Alt",
+                    Rfb.KEYSYM_SHIFT_L to "Shift",
+                    Rfb.KEYSYM_SUPER_L to "Win",
+                ).forEach { (keysym, label) ->
+                    if (keysym in latched) {
+                        Button(
+                            onClick = { toggleSticky(keysym) },
+                            contentPadding = PaddingValues(
+                                horizontal = PocketTokens.Spacing.md,
+                                vertical = PocketTokens.Spacing.sm,
+                            ),
+                        ) { Text(label, style = MaterialTheme.typography.labelSmall) }
+                    } else {
+                        OutlinedButton(
+                            onClick = { toggleSticky(keysym) },
+                            contentPadding = PaddingValues(
+                                horizontal = PocketTokens.Spacing.md,
+                                vertical = PocketTokens.Spacing.sm,
+                            ),
+                        ) { Text(label, style = MaterialTheme.typography.labelSmall) }
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        sticky.clear()
+                        stickyVersion++
+                        onGuestCombo(listOf("ctrl", "alt", "delete"))
+                    },
+                    enabled = connected,
+                    contentPadding = PaddingValues(
+                        horizontal = PocketTokens.Spacing.md,
+                        vertical = PocketTokens.Spacing.sm,
+                    ),
+                ) { Text("Ctrl+Alt+Del", style = MaterialTheme.typography.labelSmall) }
+                OutlinedButton(
+                    onClick = { showSendText = true },
+                    enabled = connected,
+                    contentPadding = PaddingValues(
+                        horizontal = PocketTokens.Spacing.md,
+                        vertical = PocketTokens.Spacing.sm,
+                    ),
+                ) { Text("发送文本", style = MaterialTheme.typography.labelSmall) }
+                if (clipboardSync) {
+                    Button(
+                        onClick = { clipboardSync = false },
+                        contentPadding = PaddingValues(
+                            horizontal = PocketTokens.Spacing.md,
+                            vertical = PocketTokens.Spacing.sm,
+                        ),
+                    ) { Text("剪贴板同步：开", style = MaterialTheme.typography.labelSmall) }
+                } else {
+                    OutlinedButton(
+                        onClick = { clipboardSync = true },
+                        contentPadding = PaddingValues(
+                            horizontal = PocketTokens.Spacing.md,
+                            vertical = PocketTokens.Spacing.sm,
+                        ),
+                    ) { Text("剪贴板同步", style = MaterialTheme.typography.labelSmall) }
+                }
+            }
+
+            if (clipboardSync) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "剪贴板双向同步已开（仅本机回环；敏感内容慎用）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = {
+                        val text = runCatching {
+                            clipboardManager?.primaryClip?.takeIf { it.itemCount > 0 }
+                                ?.getItemAt(0)?.coerceToText(context)?.toString()
+                        }.getOrNull()
+                        if (!text.isNullOrEmpty() && clipboardBridge.onHostText(text)) {
+                            session.sendClientCutText(text)
+                        }
+                    }) { Text("发送剪贴板") }
+                }
+            }
+
+            // 第二行：功能键/方向键（横向滚动）。
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(
+                    "Esc" to Rfb.KEYSYM_ESCAPE,
+                    "Tab" to Rfb.KEYSYM_TAB,
+                    "Enter" to Rfb.KEYSYM_RETURN,
+                    "⌫" to Rfb.KEYSYM_BACKSPACE,
+                    "Del" to Rfb.KEYSYM_DELETE,
+                    "Ins" to Rfb.KEYSYM_INSERT,
+                    "Home" to Rfb.KEYSYM_HOME,
+                    "End" to Rfb.KEYSYM_END,
+                    "PgUp" to Rfb.KEYSYM_PAGE_UP,
+                    "PgDn" to Rfb.KEYSYM_PAGE_DOWN,
+                    "←" to Rfb.KEYSYM_LEFT,
+                    "↑" to Rfb.KEYSYM_UP,
+                    "↓" to Rfb.KEYSYM_DOWN,
+                    "→" to Rfb.KEYSYM_RIGHT,
+                ).forEach { (label, keysym) ->
+                    OutlinedButton(
+                        onClick = { sendPanelKey(keysym) },
+                        enabled = connected,
+                        contentPadding = PaddingValues(
+                            horizontal = PocketTokens.Spacing.md,
+                            vertical = PocketTokens.Spacing.sm,
+                        ),
+                    ) { Text(label, style = MaterialTheme.typography.labelSmall) }
+                }
+            }
+
+            // 第三行：F1–F12（横向滚动）。
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (i in 0 until 12) {
+                    val keysym = Rfb.KEYSYM_F1 + i
+                    OutlinedButton(
+                        onClick = { sendPanelKey(keysym) },
+                        enabled = connected,
+                        contentPadding = PaddingValues(
+                            horizontal = PocketTokens.Spacing.md,
+                            vertical = PocketTokens.Spacing.sm,
+                        ),
+                    ) { Text("F${i + 1}", style = MaterialTheme.typography.labelSmall) }
+                }
+                if (view.value.zoom > ViewTransform.MIN_ZOOM + 0.001f) {
+                    val zoomText = "${"%.1f".format(view.value.zoom)}x"
+                    TextButton(onClick = { view.value = ViewTransform() }) {
+                        Text("适应画面（当前 $zoomText）", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+
+            Text(
+                if (latched.isEmpty()) {
+                    "单指=左键（拖动为拖拽），长按/双指点按=右键，双指滑动=滚轮，双指捏合=缩放；" +
+                        "修饰键点亮后作用于下一次按键。外部 VNC 客户端仍可同时连接。"
+                } else {
+                    "已粘滞修饰键：下一次按键会带上它，然后自动释放（再点一次取消）。"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    if (showSendText) {
+        SendTextDialog(
+            onDismiss = { showSendText = false },
+            onSend = { text ->
+                session.sendText(text)
+                showSendText = false
+            },
         )
     }
 }
 
+/** Send text 对话框：整段文本逐字转 keysym 发送（阶段 2）。 */
+@Composable
+private fun SendTextDialog(
+    onDismiss: () -> Unit,
+    onSend: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("发送文本到虚拟机") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(MAX_SEND_TEXT_CHARS) },
+                    label = { Text("文本") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "整段文本会逐字作为按键发送给客户机；密码等敏感内容建议直接用「键盘」输入。" +
+                        "发送后请留意剪贴板残留。中文等非 ASCII 字符在 usb-kbd 键表上大概率被丢弃。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSend(text) },
+                enabled = text.isNotEmpty(),
+            ) { Text("发送") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
 private const val SENTINEL = " "
+private const val MAX_SEND_TEXT_CHARS = 2000
 
 private sealed interface VncStatus {
     data object Connecting : VncStatus
@@ -253,6 +640,11 @@ private class VncSession(port: Int, password: String?) {
         private set
     val frameTick = mutableIntStateOf(0)
     val lock = Any()
+
+    /** guest 剪贴板（ServerCutText）：读线程写，UI 按 [clipboardSeq] 变更消费。 */
+    var serverClipboardText by mutableStateOf<String?>(null)
+        private set
+    val clipboardSeq = mutableIntStateOf(0)
 
     @Volatile
     var imageBitmap: ImageBitmap? = null
@@ -302,6 +694,11 @@ private class VncSession(port: Int, password: String?) {
             override fun onDisconnected(error: String?) {
                 status = VncStatus.Disconnected(error)
             }
+
+            override fun onServerClipboard(text: String) {
+                serverClipboardText = text
+                clipboardSeq.intValue++
+            }
         },
     )
 
@@ -327,4 +724,8 @@ private class VncSession(port: Int, password: String?) {
     fun sendKeyTap(keysyms: List<Int>) = client.sendKeyTap(keysyms)
 
     fun sendText(text: String) = client.sendText(text)
+
+    fun sendWheel(steps: Int, x: Int, y: Int) = client.sendWheel(steps, x, y)
+
+    fun sendClientCutText(text: String) = client.sendClientCutText(text)
 }

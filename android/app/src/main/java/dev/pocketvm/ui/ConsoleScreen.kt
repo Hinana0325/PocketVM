@@ -82,7 +82,7 @@ import kotlinx.coroutines.flow.StateFlow
  * 颜色只用 MaterialTheme.colorScheme（灰白主题），不用 Stitch 的深色 Titanium Slate。
  *
  * 几个 Stitch 里的假东西在这里是诚实版，原因写在对应位置：
- * - 内置 VNC 画面在「画面」Tab（自研 RFB 客户端，阶段 1）；概览页不画假的
+ * - 内置 VNC 画面在「画面」Tab（自研 RFB 客户端，阶段 1–3）；概览页不画假的
  *   Windows 桌面或任务管理器，外部客户端连接信息仍保留。
  * - 显示是 VNC（RFB 3.8，127.0.0.1），不是 Spice；QEMU 11.1.2 TCG，没有分辨率/帧率/延迟数据。
  * - 没有温度、功耗、ZRAM 数据，没有重启与快照功能——都没有画出来或写了说明。
@@ -289,6 +289,7 @@ fun ConsoleScreen(
                 vm = vm,
                 running = running,
                 vncPort = liveRunning?.vncPort ?: vm.vncPort,
+                onGuestCombo = onGuestCombo,
             )
             2 -> LogsTab(
                 state = state,

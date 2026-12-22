@@ -1,6 +1,6 @@
 # 内置 VNC 画面方案
 
-> 状态：阶段 1 已实现（feat/builtin-vnc 分支，待真机验收）；阶段 2/3 待做。2026-12-18。
+> 状态：阶段 1–3 已实现（main，协议/纯逻辑/假服务端有 JVM 单测，待真机验收）。2026-12-23。
 > 背景：VNC 现靠外部客户端连 `127.0.0.1:5900+d`（局域网已下线，D1=B），
 > 键盘输入不可控（issue #4：吞字/错位）。目标：App 内画面 + 触控映射 +
 > 软键盘 + 按键面板一体，输入链路全在自己手里。
@@ -66,9 +66,9 @@
 DesktopSize 改尺寸、增量更新循环、等比黑边显示、绝对定位触控
 （点按/拖动=左键）、软键盘逐字 keysym（Shift 字符自动组合、退格哨兵、
 组词中不发送）。协议层/解码/假服务端集成有 JVM 单测。
-边界：右键/滚轮/修饰键面板/双指缩放是阶段 2；剪贴板阶段 3；
-中文逐字走 Unicode keysym，QEMU usb-kbd 键表大概率丢弃，阶段 1 以
-ASCII 为准；多客户端共享（shared=1）与真机帧率/CPU 影响未验证。
+边界：阶段 2（按键面板/手势/Send text）与阶段 3（剪贴板/节流/脏区合并）
+见下，均已实现；中文逐字走 Unicode keysym，QEMU usb-kbd 键表大概率
+丢弃，仍以 ASCII 为准；多客户端共享（shared=1）与真机帧率/CPU 影响未验证。
 
 - RFB 3.8 握手、安全 None/密码、ServerInit、SetPixelFormat（32bpp）、
   SetEncodings（ZRLE、Hextile、CopyRect、Raw、DesktopSize 伪编码）。
@@ -81,19 +81,32 @@ ASCII 为准；多客户端共享（shared=1）与真机帧率/CPU 影响未验�
 - 入口：控制台新增「画面」Tab，连接已有 127.0.0.1 VNC 端口，
   与外部客户端共存（QEMU VNC 支持多客户端需核实共享模式）。
 
-### 阶段 2：按键面板与手势
+### 阶段 2：按键面板与手势——已实现，待真机验收
 
-- 修饰键面板（Ctrl/Alt/Win/Shift 粘滞键）、功能键、组合键
-  （Ctrl+Alt+Del 走 QMP send-key 已有通道）。
-- 双指缩放/平移、右键（双指点按或长按）、滚轮（双指滑动）。
-- Send text：粘贴整段文本逐字发送（密码场景慎用，提示风险）。
+实现落点：`runtime/vnc/TouchInput.kt`（StickyModifiers / WheelAccumulator /
+TouchGestureMachine 纯逻辑）+ `runtime/vnc/ViewTransform.kt`（缩放/平移）
++ `ui/VncConsoleTab.kt`（面板与手势接线）。
 
-### 阶段 3：剪贴板与打磨
+- 修饰键面板（Ctrl/Alt/Shift/Win 粘滞键，可叠加、再点取消、下一次按键后
+  自动释放）、功能键 F1–F12、方向键/Home/End/Ins/Del/PgUp/PgDn/Esc/Tab/
+  Enter/退格；Ctrl+Alt+Del 走 `onGuestCombo`（QMP send-key 已有通道）。
+- 单指：点按=左键、拖动=左键拖动、长按=右键；双指：点按=右键，
+  1x 时上下滑=滚轮（自然滚动，单次封顶 20 格），捏合以质心为焦点缩放
+  （1x–4x），放大后双指拖动=平移（边界钳制）；「适应画面」一键复位。
+- Send text：对话框粘贴整段文本逐字转 keysym 发送（上限 2000 字符，
+  提示密码场景风险与中文大概率被丢弃）。
 
-- RFB ClientCutText/ServerCutText 与安卓剪贴板双向同步
-  （默认关，用户开启才同步，防凭据外泄）。
-- 帧率/画质自适应：更新请求节流、脏矩形合并。
-- 外部 VNC 入口保留为高级选项，文档更新。
+### 阶段 3：剪贴板与打磨——已实现，待真机验收
+
+- RFB ClientCutText/ServerCutText 与安卓剪贴板双向同步：**默认关**，
+  用户点「剪贴板同步」开启；剪贴板面板另有「发送剪贴板」手动单向按钮。
+  `InputDiscipline.ClipboardBridge` 记录最近回传文本做回路抑制，避免
+  guest→宿主→guest 反复覆盖；超长文本按 `MAX_CUT_TEXT_BYTES`（64 KB）
+  截断/拒收，防止异常长度打爆缓冲。
+- 更新请求节流（`minFrameIntervalMs = 33`，约 30fps 上限）与脏矩形合并
+  （`RfbDecoders.mergeDirtyRects`，同行相邻或包含/被包含矩形合并后再回调）。
+- 外部 VNC 入口保留为高级选项：控制台仍显示 `127.0.0.1:5900+d` 端口，
+  可继续用桌面客户端经 `adb forward` 连接；README/连接页文案已同步。
 
 ## 5. 风险点
 

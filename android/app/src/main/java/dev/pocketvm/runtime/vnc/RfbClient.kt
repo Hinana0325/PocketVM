@@ -17,14 +17,19 @@ import java.net.Socket
  * UI 层自己切线程。[sendPointer]/[sendKeyTap]/[sendText] 可从任意线程调，
  * 写出加锁串行化。[close] 任意线程可调，幂等。
  *
- * 流控：每处理完一帧 FramebufferUpdate 立即发下一次增量请求，
- * 服务端按自己的节奏回——TCG 下不额外堆积请求。
+ * 流控：每处理完一帧 FramebufferUpdate 才发下一次增量请求（单请求在途），
+ * 并按 [minFrameIntervalMs] 节流——TCG 已吃满大核，不追满帧率，默认约 30 fps 上限。
  */
 class RfbClient(
     private val host: String = "127.0.0.1",
     private val port: Int,
     private val password: String? = null,
     private val listener: Listener,
+    /**
+     * 两帧更新请求之间的最小间隔（毫秒），默认 33 ≈ 30 fps 上限。
+     * 单测传 0 关闭节流。
+     */
+    private val minFrameIntervalMs: Long = 33L,
     /**
      * 连接工厂，默认走 TCP socket。单测注入管道流跑假服务端，
      * 不依赖真机 QEMU 与本机 TCP。
@@ -39,8 +44,8 @@ class RfbClient(
 
         /**
          * 一帧更新已解码进 [frameBuffer]，[dirtyRects] 为本帧脏区
-         * （读线程回调；frameBuffer 在回调期间不会被改，回调返回后读线程
-         * 才继续解下一帧——UI 在回调里把脏区拷走即可）。
+         * （已裁剪并合并，读线程回调；frameBuffer 在回调期间不会被改，
+         * 回调返回后读线程才继续解下一帧——UI 在回调里把脏区拷走即可）。
          */
         fun onFrame(frameBuffer: FrameBuffer, dirtyRects: List<Rect>)
 
@@ -49,6 +54,12 @@ class RfbClient(
 
         /** 连接结束（正常关闭时 [error] 为 null）。只回调一次。 */
         fun onDisconnected(error: String?)
+
+        /**
+         * 客户机剪贴板文本（ServerCutText，读线程回调）。
+         * 阶段 3：默认不写宿主剪贴板，UI 在用户打开剪贴板同步开关后才消费。
+         */
+        fun onServerClipboard(text: String) {}
     }
 
     @Volatile
@@ -59,6 +70,10 @@ class RfbClient(
 
     private val writeLock = Any()
     private var output: java.io.OutputStream? = null
+
+    /** 上一次更新请求发出时刻（节流用；0 表示还没发过）。 */
+    @Volatile
+    private var lastRequestAtMs = 0L
 
     @Volatile
     var frameBuffer: FrameBuffer? = null
@@ -119,6 +134,28 @@ class RfbClient(
         }
     }
 
+    /**
+     * 把宿主剪贴板文本发给客户机（ClientCutText，阶段 3）。
+     * 只在用户打开剪贴板同步开关后由 UI 调用；文本以 UTF-8 发送，
+     * 超过 [Rfb.MAX_CUT_TEXT_BYTES] 会截断。
+     */
+    fun sendClientCutText(text: String) {
+        if (text.isEmpty()) return
+        writeQuietly(buildClientCutText(text))
+    }
+
+    /**
+     * 滚轮事件（阶段 2）：[steps] 为正 = 滚轮向下，为负 = 滚轮向上。
+     * 每格是一次“按下滚轮按钮 + 抬起”，客户机坐标用当前指针位置。
+     */
+    fun sendWheel(steps: Int, x: Int, y: Int) {
+        if (steps == 0) return
+        val button = if (steps > 0) Rfb.BUTTON_WHEEL_DOWN else Rfb.BUTTON_WHEEL_UP
+        repeat(kotlin.math.abs(steps)) {
+            writeQuietly(buildPointerEvent(button, x, y) + buildPointerEvent(0, x, y))
+        }
+    }
+
     private fun writeQuietly(bytes: ByteArray) {
         synchronized(writeLock) {
             val out = output ?: return
@@ -151,11 +188,9 @@ class RfbClient(
 
             writeOrThrow(buildSetPixelFormat(PixelFormat.CLIENT_FORMAT))
             writeOrThrow(buildSetEncodings(Rfb.SUPPORTED_ENCODINGS))
-            writeOrThrow(
-                buildFramebufferUpdateRequest(
-                    incremental = false, x = 0, y = 0,
-                    width = fb.width, height = fb.height,
-                ),
+            requestUpdate(
+                incremental = false, x = 0, y = 0,
+                width = fb.width, height = fb.height, throttle = false,
             )
 
             messageLoop(reader, fb, decoders)
@@ -184,6 +219,33 @@ class RfbClient(
             out.write(bytes)
             out.flush()
         }
+    }
+
+    /**
+     * 发下一次 FramebufferUpdateRequest（单请求在途 + 最小帧间隔节流）。
+     * 节流在读完上一帧之后、发请求之前睡，给 UI 拷贝/绘制和客户机留出 CPU。
+     */
+    private fun requestUpdate(
+        incremental: Boolean,
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        throttle: Boolean = true,
+    ) {
+        if (throttle && minFrameIntervalMs > 0L) {
+            val elapsed = System.currentTimeMillis() - lastRequestAtMs
+            val wait = minFrameIntervalMs - elapsed
+            if (wait > 0L) {
+                try {
+                    Thread.sleep(wait)
+                } catch (_: InterruptedException) {
+                    throw IOException("连接已关闭")
+                }
+            }
+        }
+        writeOrThrow(buildFramebufferUpdateRequest(incremental, x, y, width, height))
+        lastRequestAtMs = System.currentTimeMillis()
     }
 
     /** RFB 3.8 握手：版本 → 安全类型 →（密码）→ ClientInit → ServerInit。 */
@@ -275,14 +337,13 @@ class RfbClient(
                         }
                     }
                     if (dirty.isNotEmpty() || resized) {
-                        listener.onFrame(fb, dirty)
+                        // 阶段 3 脏矩形合并：相交/紧贴的脏区合成外接矩形再交给 UI。
+                        listener.onFrame(fb, mergeDirtyRects(dirty, fb.width, fb.height))
                     }
-                    // 立即请求下一帧：增量；刚改尺寸则全量补齐新帧缓冲。
-                    writeOrThrow(
-                        buildFramebufferUpdateRequest(
-                            incremental = !resized, x = 0, y = 0,
-                            width = fb.width, height = fb.height,
-                        ),
+                    // 请求下一帧：增量；刚改尺寸则全量补齐新帧缓冲。
+                    requestUpdate(
+                        incremental = !resized, x = 0, y = 0,
+                        width = fb.width, height = fb.height,
                     )
                 }
                 Rfb.MSG_SET_COLOUR_MAP_ENTRIES -> {
@@ -295,9 +356,13 @@ class RfbClient(
                 Rfb.MSG_SERVER_CUT_TEXT -> {
                     reader.skipFully(3) // padding
                     val length = reader.readU32()
-                    if (length < 0) throw RfbException("剪贴板数据长度异常")
-                    // 阶段 1 不做剪贴板同步（阶段 3），只跳过。
-                    reader.skipFully(length)
+                    // 畸形输入拒绝（iDroid 纪律）：负长度或超过上限直接断开，不预分配大缓冲。
+                    if (length < 0 || length > Rfb.MAX_CUT_TEXT_BYTES) {
+                        throw RfbException("剪贴板数据长度异常：$length")
+                    }
+                    val data = ByteArray(length)
+                    reader.readFully(data, 0, length)
+                    listener.onServerClipboard(String(data, Charsets.UTF_8))
                 }
                 else -> throw RfbException("服务端消息类型不支持：$type")
             }
