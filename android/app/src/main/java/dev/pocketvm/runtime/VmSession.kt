@@ -951,10 +951,25 @@ class VmSession @Inject constructor(
             // collector 已经不在了，通知和 12h wakelock 会一直挂着。
             VmKeepAliveService.stop(appContext)
         }
+        // 137（SIGKILL）不能只报「内存压力」——退出这一刻能拿到的旁证先收齐：
+        // 剩余子进程数、可用内存/低内存、温控档位、子进程上限状态。QEMU 已经没了，
+        // 所以子进程数是「剩下的同伴」，只会偏小，宁可漏判也不误判。
+        val childCount = runCatching {
+            dev.pocketvm.diagnostics.ChildProcess.countChildren(android.os.Process.myPid())
+        }.getOrNull()
+        val killEvidence = runCatching { ExitEvidence.collect(appContext, childCount) }.getOrNull()
         val hint = FailureHints.fromLog(
             LogTail.read(logFile, maxBytes = 16 * 1024, maxLines = 200),
             code,
+            killEvidence,
         )
+        // 「我用 ADB 提升过子进程上限」只是用户自述：一旦真怀疑被上限杀掉，就作废，
+        // 下回还要重新确认，不许拿旧结论继续糊。
+        if (killEvidence != null &&
+            ExitEvidence.suspect(code, killEvidence) == KillSuspect.PHANTOM_CHILD_LIMIT
+        ) {
+            runCatching { ChildProcessLimit.setAdbConfirmed(appContext, false) }
+        }
         // The manifest is this run's own record (unique runId), so it is always
         // written; the shared runtime state is only touched when we still own it.
         val stoppedByUser = stopRequested
@@ -978,6 +993,8 @@ class VmSession @Inject constructor(
             "signal" to signalName(code),
             "stoppedByUser" to stoppedByUser,
             "deathCause" to DeathClassifier.classify(stoppedByUser, false, false, code).name,
+            "killSuspect" to (killEvidence?.let { ExitEvidence.suspect(code, it)?.name } ?: "-"),
+            "childProcesses" to (killEvidence?.childProcessCount ?: -1),
             "logBytes" to logFile.length(),
             "sawStall" to sawStall,
         )

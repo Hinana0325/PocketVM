@@ -77,3 +77,76 @@ AirPlay/CarPlay、动态岛、tvOS/HomeView——这些是「在 Android 上跑 
 的补齐收敛要靠真机改分辨率（Windows 里切显示设置）看是否一次补齐；轻点
 落点在真机边缘手感上是否更准，需要手指在画面边缘试。第 4 条（线程上限按
 SoC 读真实值）没有联发科设备，暂不开工。
+
+## 全史穷尽（立项 → 2026-12-23）
+
+前面两节按「release notes + 近期提交」取样。这一节是**另一种做法**：把上游
+仓库整条历史拉下来逐主题读一遍，避免只学被宣传过的那几条。
+
+- 取样口径：`git clone https://github.com/tiann/iDroid.git`，1577 个提交，最早
+  `4c693927`（2026-12-08，「ikernel: run the iOS 27.2.1 user space on Android,
+  up to the Home Screen」），HEAD `461353ce`。逐条读完全部 320 条 `app:` 主题，
+  并按主题分布抽查 `kernel:`(297) / `gpu:`(180) / `fwprep:`(111) / `net:`(19) /
+  `panel:`(20) / `docs:`(16) / `ci:`(36)。
+- 结论先说：**PocketVM 能拿的增量已经拿完了**。这一轮真正可落地的是四条，
+  落在「诊断保真」这一个方向上；其余要么已经落地过，要么碰平台前提，要么
+  搬过来就是无法验证的死代码。
+
+### A. 已经落地的（不重复做）
+
+见上面两张表共 17 条（Top-10 + v0.12 七条）。全史复核后**没有**发现与它们
+冲突或需要返工的地方；0.11.2 的三条（调度纪律、负缓存、畸形输入拒绝）同样
+仍然成立。
+
+### B. 本轮落地（4 条，全部围绕「退出归因不说瞎话」）
+
+| # | 学习点（上游依据） | 落点 | 状态 |
+|---|---|---|---|
+| 1 | 宿主杀进程**不留自述**，只能靠同时刻旁证；phantom 进程上限（Android 12+ 默认 32 个子进程）与 LMKD 的表现完全一样，都是 137（上游 `panel/Setup.java` 的 phantom 判定、`ExitSummary.java` 的 `likelyPhantomKill`） | `runtime/ExitEvidence.kt`（`KillSuspect` 四分类 + `collect` 现场取真值）、`runtime/FailureHints.kt` 的 137 分支改为「有证据就带数字、无证据退回旧文案」、`VmSession.awaitExit` 退出时现场取证并写进 `run.exit`（`killSuspect` / `childProcesses`） | 代码+单测，真机未验 |
+| 2 | 子进程上限要读**真实标志位**，且 ADB 提升只是自述、一旦怀疑被杀就作废（同上，上游把「我用 adb 提过」当未复核事实） | `runtime/ChildProcessLimit.kt`（`FeatureFlagUtils` 口径解析：未设置＝开、只有明确非 true 才是关；三段式 ADB 命令；`ADB_CONFIRMED` 自述态）；`diagnostics/ChildProcess.kt` 新增 `countChildren`（读不到返 null，不拿 0 冒充实测） | 代码+单测，真机未验 |
+| 3 | 网络类问题取决于「当时那台机器怎么联网」：VPN 与私有 DNS 会把域名解析改道，默认网关能解释 hostfwd 为什么打不通（上游 `net:` 系的诊断快照） | `runtime/NetworkInfo.kt` 新增 `NetworkFacts` + `snapshot(context)`（传输类型 / IPv4 / 默认网关 / DNS / 私有 DNS / VPN，读不到 unknown）；`EnvironmentFacts` 渲染成 `network=` `dns=` `privateDns=` `vpn=` 四行 | 代码+单测，未真机读包 |
+| 4 | 诊断包要能自证「这份包是哪次提交编的」，并**声明采集覆盖**（没采的东西不能让人以为「包里没有就是没问题」） | `app/build.gradle.kts` 的 `readGitSha(rootDir)`（直接解析 `.git/HEAD` 与 `packed-refs`，不起 git 进程，失败写 `unknown`）→ `BuildConfig.GIT_SHA`；`EnvironmentFacts` 新增 `sourceRevision=` 与 `logcat=未采集（App 无 READ_LOGS 权限）` | 代码+单测，`GIT_SHA` 本机构建实测为 `68d206e` |
+
+第 1 条的判定口径（写进代码注释，避免以后被改成「永远报内存」）：
+
+1. 不是 137 就不下结论，交回文本规则；
+2. 子进程上限监控开 且 幸存子进程数在 16–32 之间 → 疑为上限（幸存数量只会偏小，
+   因为 QEMU 已经死了，所以宁可漏判也不误判）；
+3. `lowMemory=true` 或可用内存 ≤ 总量 8% → 疑为内存压力；
+4. 温控 ≥ SEVERE → 疑为热/省电（并注明「温控主要降频、直接杀进程少见」，是推断）；
+5. 都没有 → `UNKNOWN`，给排查顺序，不给假答案。
+
+### C. 值得但本轮不做（待办，附理由）
+
+| 学习点 | 为什么不做 |
+|---|---|
+| 可续传固件下载器（HTTP Range + 强 ETag `If-Range` + 分块校验 + 断点记录上界） | 上游这么写是因为 IPSW 动辄几个 GB。PocketVM 的下载面只有 edk2 固件与更新检查（几十 MB 以内、失败重下代价低），现有 `UpdateCheck` 的 ETag/304 已够；等真有大文件下载需求再上 |
+| 「双端同源单一实现」（同一个解析器既编成宿主二进制又编成 `.so`） | 这是 Go 工程手法；PocketVM 没有第二端，Kotlin 侧也不需要同一份逻辑跑两处 |
+| 安装/导入时长 ETA | 需要在各设备上标定吞吐才能给准数，没标定就给 ETA 等于编数字；先不做 |
+| 统一设计系统与设置内搜索 | 纯 UI 优化，PocketVM 的设置项还不到需要搜索的规模 |
+| 亚秒级帧路径测量 | 与第 8 条（`InputDiscipline` 的帧拷贝计数）同源，已有计数；真机帧率仍未测，先把测量做实再谈细分 |
+| 多语言 UI（上游 24 语言） | 仓库口径是中文（代码/注释/文档/UI），多语言不是当前优先级 |
+| SoC 级线程上限（联发科 31 线程） | 无联发科设备，阈值不可验证，沿用现有 12 名册 |
+
+### D. 明确不跟（平台前提不同）
+
+- **GPU 翻译栈**：metal2vulkan / reims-vgpu / Turnip / PanVK。上游要把 Metal 翻成
+  Vulkan 才能在 Android 上出画面；PocketVM 的 QEMU 客户机走 ramfb/virtio-gpu + VNC，
+  没有 Metal 这一侧。
+- **XNU / Mach IPC / seccomp 冒充内核**：那是「在 Linux 进程里做 XNU」的全部工程。
+- **APFS / AEA / dyld 共享缓存 / Data volume**：iOS 镜像格式特有；PocketVM 的
+  iOS 侧是 ChefKiss Inferno 现成链路，格式由上游 host 侧处理。
+- **AirPlay / CarPlay / 动态岛 / tvOS HomeView / 相机传感器音频链路**：都是「跑 iOS」
+  的周边，与「跑 Windows/Linux 客户机」无关。
+- **ADPF hint session**：PocketVM 的 vCPU 在子进程里，ADPF 只接受本进程线程；
+  已有的 `taskset` 绑核 + nice 才是能落地的那一层。
+- **零拷贝 AHardwareBuffer 呈现**：PocketVM 的图是 VNC 帧，最终由 Compose 画，
+  没有走 Surface 的直通路径。
+
+### 本轮未验证（如实标注）
+
+四条都只有编译 + 纯 JVM 单测（`IdroidFullHistoryTest` 13 例）：`137` 的四条分支
+没有在真机上制造过一次真实 SIGKILL；`ChildProcessLimit.readFlag` 的
+`Settings.Global` → `getprop` 兜底没在小米/其它 ROM 上对过值；`NetworkInfo.snapshot`
+的 VPN/私有 DNS 取值没在开了 VPN 的设备上看过；`device.txt` 的新四行没有真机读包核对。
+

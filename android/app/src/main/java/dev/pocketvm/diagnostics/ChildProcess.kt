@@ -66,4 +66,33 @@ object ChildProcess {
             else -> -1
         }
     }
+
+    /**
+     * 数一数当前有几个直接子进程。
+     *
+     * Android 12+ 的「子进程上限」按**个数**计（默认 32），所以 137 归因要用到它。
+     * 只数不看名字：QEMU 已被杀掉的时刻，剩下的同伴（swtpm、qemu-img、另一台 VM）
+     * 恰恰说明当时规模有多大。读不到 `/proc` 时返回 null，不拿 0 冒充实测。
+     */
+    fun countChildren(
+        parentPid: Int,
+        listDir: (String) -> List<String> = { path ->
+            runCatching { File(path).list()?.toList() }.getOrNull() ?: emptyList()
+        },
+        readFile: (String) -> String? = { path ->
+            runCatching { File(path).readText() }.getOrNull()
+        },
+    ): Int? {
+        val entries = listDir("/proc")
+        if (entries.isEmpty()) return null
+        var count = 0
+        var readAny = false
+        for (entry in entries) {
+            val pid = entry.toIntOrNull() ?: continue
+            val stat = readFile("/proc/$pid/stat") ?: continue
+            readAny = true
+            if (ppidOf(stat) == parentPid) count++
+        }
+        return if (readAny) count else null
+    }
 }

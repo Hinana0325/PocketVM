@@ -5,8 +5,11 @@ import android.content.Context
 import android.os.Build
 import android.os.PowerManager
 import dev.pocketvm.runtime.BatteryOptimization
+import dev.pocketvm.runtime.ChildProcessLimit
 import dev.pocketvm.runtime.CpuTopology
 import dev.pocketvm.runtime.DeviceInfo
+import dev.pocketvm.runtime.NetworkFacts
+import dev.pocketvm.runtime.NetworkInfo
 import dev.pocketvm.runtime.ThermalPolicy
 import dev.pocketvm.storage.VmStorageLayout
 import java.util.Date
@@ -54,6 +57,12 @@ data class EnvironmentFacts(
     val batteryWhitelisted: Boolean? = null,
     val storageRoot: String = "",
     val storageFreeMb: Long = 0,
+    /** APK 的源码修订号（构建时从 .git 读；读不到写 unknown，方便对齐「哪一次提交编的」）。 */
+    val sourceRevision: String = "unknown",
+    /** 子进程上限（Android 12+）的真实状态与标志位原值。 */
+    val childProcessLimit: String = "unknown",
+    /** 默认网络的现场：传输类型、IPv4、默认网关、DNS、私有 DNS、VPN。 */
+    val network: NetworkFacts? = null,
     /** 执行层一行摘要（版本 + 路径），由调用方给，缺省时写明「未采集」。 */
     val executorLine: String? = null,
     /** AVF 能力一行摘要，同上。 */
@@ -97,6 +106,20 @@ data class EnvironmentFacts(
         appendLine("# storage")
         appendLine("storageRoot=$storageRoot")
         appendLine("storageFreeMb=$storageFreeMb")
+        appendLine("# 宿主限制与网络（137 归因、更新检查/转发失败的第一手事实）")
+        appendLine("sourceRevision=$sourceRevision")
+        appendLine("childProcessLimit=$childProcessLimit")
+        appendLine("network=" + (network?.let { "${it.transport} ipv4=${it.ipv4 ?: "unknown"} " +
+            "gateway=${it.gateway ?: "unknown"}" } ?: "unknown"))
+        appendLine("dns=" + (network?.dns?.takeIf { it.isNotEmpty() }?.joinToString(",") ?: "unknown"))
+        appendLine("privateDns=" + (network?.privateDns ?: "unknown"))
+        appendLine("vpn=" + when (network?.vpn) {
+            true -> "true"
+            false -> "false"
+            null -> "unknown"
+        })
+        // 采集覆盖范围也要如实写：没采的东西不能让人以为「包里没有就是没问题」。
+        appendLine("logcat=未采集（App 无 READ_LOGS 权限；以 AgentFeed 与运行日志为准）")
         appendLine("# 执行层 / 平台")
         appendLine("executor=${executorLine ?: "未采集（调用方未提供）"}")
         appendLine("avf=${avfLine ?: "未采集（调用方未提供）"}")
@@ -162,6 +185,11 @@ object DiagnosticsEnvironment {
             storageRoot = layout.root.absolutePath,
             storageFreeMb = runCatching { layout.freeSpaceBytes() / (1024 * 1024) }
                 .getOrDefault(0L),
+            sourceRevision = dev.pocketvm.BuildConfig.GIT_SHA,
+            childProcessLimit = runCatching {
+                ChildProcessLimit.summary(ChildProcessLimit.readFacts(app))
+            }.getOrDefault("unknown"),
+            network = runCatching { NetworkInfo.snapshot(app) }.getOrNull(),
             executorLine = executorLine,
             avfLine = avfLine,
         )

@@ -2,20 +2,30 @@ package dev.pocketvm.runtime
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 
 /**
- * Local IPv4 address, used to tell the user what to type into a VNC client.
+ * 当前默认网络的现场事实（诊断用）。
  *
- * 首选 ConnectivityManager（官方）：读当前默认网络的 LinkAddresses。
- * 拿不到（无默认网络、或系统没给地址）时回退到枚举网卡（旧实现）——
- * 不直接拿 Ping/Socket 做连通性检测，那是 P2 之前明确不用的手写检测。
- *
- * [pickSiteLocalIpv4] 是纯函数（可单元测试）：只要站点本地地址
- *（192.168.x.x / 10.x.x.x / 172.16–31.x.x），回环与公网地址不要。
+ * 借 iDroid 的做法（只借思想）：网络类问题（更新检查失败、SSH hostfwd 连不上、
+ * 客户机没网）往往取决于「当时那台机器怎么联网的」——VPN、私有 DNS 会把
+ * 域名解析改道，默认网关能解释 hostfwd 为什么打不通。这些都必须现场读，
+ * 读不到写成 unknown，不按「大概是 Wi-Fi」猜。
  */
+data class NetworkFacts(
+    /** wifi / cellular / ethernet / vpn / none / unknown */
+    val transport: String = "unknown",
+    val ipv4: String? = null,
+    val gateway: String? = null,
+    val dns: List<String> = emptyList(),
+    /** off / opportunistic / <主机名> / unknown */
+    val privateDns: String = "unknown",
+    val vpn: Boolean? = null,
+)
+
 object NetworkInfo {
 
     fun pickSiteLocalIpv4(addresses: List<InetAddress>): String? =
@@ -43,5 +53,44 @@ object NetworkInfo {
             ?.let { pickSiteLocalIpv4(it) }
     } catch (t: Throwable) {
         null
+    }
+
+    /** 诊断快照：VPN/私有 DNS 是解释「域名不通、端口不通」的第一手事实。 */
+    fun snapshot(context: Context): NetworkFacts {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return NetworkFacts()
+        val network = runCatching { cm.activeNetwork }.getOrNull()
+            ?: return NetworkFacts(transport = "none")
+        val props = runCatching { cm.getLinkProperties(network) }.getOrNull()
+        val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
+        val transport = when {
+            caps == null -> "unknown"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+            else -> "other"
+        }
+        val privateDns = props?.let {
+            if (!it.isPrivateDnsActive) {
+                "off"
+            } else {
+                it.privateDnsServerName ?: "opportunistic"
+            }
+        } ?: "unknown"
+        return NetworkFacts(
+            transport = transport,
+            ipv4 = props?.let { pickSiteLocalIpv4(it.linkAddresses.map { a -> a.address }) },
+            gateway = props?.routes
+                ?.firstOrNull { it.isDefaultRoute }
+                ?.gateway
+                ?.hostAddress,
+            dns = props?.dnsServers
+                ?.mapNotNull { it.hostAddress }
+                ?.take(4)
+                ?: emptyList(),
+            privateDns = privateDns,
+            vpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+        )
     }
 }

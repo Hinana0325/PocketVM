@@ -160,12 +160,17 @@ object FailureHints {
         ),
     )
 
-    fun fromLog(logTail: String, exitCode: Int? = null): String? {
+    /**
+     * @param evidence 137 的旁证（内存/温控/子进程上限），由调用方在退出时现场取；
+     *   不给就退回原来那句笼统文案（纯逻辑测试与老调用点不受影响）。
+     */
+    fun fromLog(logTail: String, exitCode: Int? = null, evidence: KillEvidence? = null): String? {
         val text = logTail.takeLast(16 * 1024)
         RULES.firstOrNull { it.pattern.containsMatchIn(text) }?.let { return it.hint }
         return when (exitCode) {
             0 -> null
-            137 -> "进程被系统杀死（SIGKILL），通常是内存压力或省电策略。"
+            137 -> evidence?.let { ExitEvidence.hint(exitCode, it) }
+                ?: "进程被系统杀死（SIGKILL），通常是内存压力或省电策略。"
             139 -> "QEMU 启动即段错误（SIGSEGV）。若连 --version 都跑不出来，问题在执行层本身：" +
                 "静态链接的 bionic 可执行文件在部分设备上无法自举，需要改成动态链接（PIE），" +
                 "由 /system/bin/linker64 加载。可先看「静态执行自检」是否也失败来确认。"

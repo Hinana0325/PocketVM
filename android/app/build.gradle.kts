@@ -34,6 +34,9 @@ android {
         // 调试快照要带构建工具链版本；从版本目录取，避免手抄漂移。
         buildConfigField("String", "AGP_VERSION", "\"${libs.versions.agp.get()}\"")
         buildConfigField("String", "KOTLIN_VERSION", "\"${libs.versions.kotlin.get()}\"")
+        // 诊断包要能回答「这份 APK 是哪次提交编的」。直接读 .git（不 spawn git），
+        // 读不到（源码压缩包、CI 浅克隆不给 .git）就写 unknown——绝不编一个。
+        buildConfigField("String", "GIT_SHA", "\"${readGitSha(rootDir)}\"")
 
         // The MVP only ships an arm64 execution layer. 32-bit devices cannot run
         // a 64-bit guest, so there is no point in building other ABIs.
@@ -216,5 +219,57 @@ tasks.withType<Test>().configureEach {
             classpath = pathingClasspath
         }
     }
+}
+
+/**
+ * 读 `.git` 里当前提交的短 SHA，只给诊断包用（`BuildConfig.GIT_SHA`）。
+ *
+ * 不起 `git` 进程（构建机上 git 不一定在 PATH 里，Windows 还会多一个 32K 风险）；
+ * 直接解析 `.git/HEAD`：`ref: refs/heads/x` 就去 `.git/refs/heads/x` 找，
+ * 找不到再看 `packed-refs`。全失败返回 `unknown`——宁可没有，也不编一个假修订号。
+ *
+ * @param moduleDir 调用方典型传 `rootDir`（Gradle 根是 `android/`）。
+ */
+fun readGitSha(moduleDir: File): String {
+    fun firstLine(file: File): String? = runCatching {
+        file.takeIf { it.isFile }?.readLines()?.firstOrNull()?.trim()
+    }.getOrNull()
+
+    // 从 android/ 往上找 .git，最多 4 层（android/.git 或仓库根 .git 都覆盖）。
+    var dir: File? = moduleDir
+    var gitDir: File? = null
+    while (dir != null && gitDir == null) {
+        val candidate = File(dir, ".git")
+        if (candidate.isDirectory) {
+            gitDir = candidate
+            break
+        }
+        // worktree/子模块的 .git 是文件，内容 "gitdir: <path>"。
+        val pointer = firstLine(candidate)
+        if (pointer != null && pointer.startsWith("gitdir:")) {
+            val resolved = File(dir, pointer.removePrefix("gitdir:").trim())
+            if (resolved.isDirectory) {
+                gitDir = resolved
+                break
+            }
+        }
+        dir = dir.parentFile
+    }
+    val repo = gitDir ?: return "unknown"
+    val head = firstLine(File(repo, "HEAD")) ?: return "unknown"
+    val sha = if (head.startsWith("ref:")) {
+        val refPath = head.removePrefix("ref:").trim()
+        firstLine(File(repo, refPath))
+            ?: runCatching {
+                // packed-refs 的首行是 "# pack-refs with: ..."，必须按行匹配 ref 名。
+                File(repo, "packed-refs").takeIf { it.isFile }?.readLines()
+                    ?.firstOrNull { line -> !line.startsWith("#") && line.endsWith(" $refPath") }
+                    ?.substringBefore(' ')
+            }.getOrNull()
+    } else {
+        head
+    }
+    val short = sha?.takeIf { it.length >= 7 }?.take(7) ?: return "unknown"
+    return if (short.all { it.isDigit() || it in 'a'..'f' }) short else "unknown"
 }
 
