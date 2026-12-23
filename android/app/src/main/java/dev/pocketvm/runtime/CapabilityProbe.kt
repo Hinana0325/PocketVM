@@ -103,6 +103,27 @@ object CapabilityProbe {
     fun report(items: List<ProbeItem>): ProbeReport = ProbeReport(items)
 
     /**
+     * 电池白名单（H4 系统冻结）：只作警告项，不硬拦——不在白名单也能启动，
+     * 但 MIUI/HyperOS 的 cgroup freezer 会在几十秒后把 App 与 QEMU 一起冻住，
+     * 表现为「画面突然不动、几十秒后自己恢复」。状态必须现场读，不能靠用户自述。
+     */
+    fun batteryItem(whitelisted: Boolean?): ProbeItem = when (whitelisted) {
+        true -> ProbeItem(
+            "battery", "电池白名单", ProbeSeverity.WARNING, ProbeStatus.PASS,
+            "已设为「无限制」，不会被系统冻结",
+        )
+        false -> ProbeItem(
+            "battery", "电池白名单", ProbeSeverity.WARNING, ProbeStatus.FAIL,
+            "未设为「电池无限制」，长时间运行可能被系统冻结（日志会突然缺采样、随后自愈）",
+            "诊断页「去设置电池无限制」按钮，或系统设置里把 PocketVM 的电池策略设为「无限制」",
+        )
+        null -> ProbeItem(
+            "battery", "电池白名单", ProbeSeverity.WARNING, ProbeStatus.UNKNOWN,
+            "读不到电池优化状态",
+        )
+    }
+
+    /**
      * 把环境探测（执行层是否真能跑）与各 VM 的内存申请拼成一份报告：
      * 执行层是必填（真测失败才拦），内存逐 VM 是警告（不硬拦、提示降级）。
      */
@@ -112,10 +133,14 @@ object CapabilityProbe {
         executorDetail: String,
         vms: List<Pair<String, Int>> = emptyList(),
         avf: dev.pocketvm.runtime.avf.AvfCapabilities.Readiness? = null,
+        batteryWhitelisted: Boolean? = null,
     ): ProbeReport {
         val items = mutableListOf<ProbeItem>()
         items += executorItem(executorReady, executorDetail)
         if (avf != null) items += avfItem(avf)
+        // 调用方没提供这项事实（纯逻辑测试、或拿不到 PowerManager）时不上屏，
+        // 与「已检查但未知」区分开；需要显式「未知」时直接调 [batteryItem]。
+        if (batteryWhitelisted != null) items += batteryItem(batteryWhitelisted)
         if (vms.isEmpty()) {
             items += memoryItem(deviceMemoryMb, 0)
         } else {

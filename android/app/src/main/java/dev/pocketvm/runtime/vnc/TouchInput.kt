@@ -95,14 +95,23 @@ sealed interface GestureCommand {
     /** 单指按下/小幅移动（未按鼠标键）：只移动指针显示光标。 */
     data class Hover(val x: Float, val y: Float) : GestureCommand
 
-    /** 单指轻点：左键点击。 */
+    /** 单指轻点：左键点击，坐标是**按下**的落点而不是抬手的点。 */
     data class TapLeft(val x: Float, val y: Float) : GestureCommand
 
-    /** 长按或双指点按：右键点击。 */
+    /** 长按或双指点按：右键点击（坐标同样是落点）。 */
     data class TapRight(val x: Float, val y: Float) : GestureCommand
 
-    /** 左键拖动开始（单指越过触摸阈值）。 */
-    data class DragStart(val x: Float, val y: Float) : GestureCommand
+    /**
+     * 左键拖动开始：[fromX]/[fromY] 是按下时的落点，[x]/[y] 是越过阈值后的
+     * 当前位置。UI 必须先在落点按下再拖到当前位置，否则手指从画面边缘滑进
+     * 来时，按下点会偏到画面内（iDroid #2525 的教训：按落点，不按末点）。
+     */
+    data class DragStart(
+        val x: Float,
+        val y: Float,
+        val fromX: Float = x,
+        val fromY: Float = y,
+    ) : GestureCommand
 
     data class DragMove(val x: Float, val y: Float) : GestureCommand
 
@@ -240,7 +249,10 @@ class TouchGestureMachine(
                     val dy = y - singleStart.y
                     if (dx * dx + dy * dy > touchSlopPx * touchSlopPx) {
                         singleDragging = true
-                        out += GestureCommand.DragStart(x, y)
+                        // 按下点在落点，先按下去再拖到现在的位置。
+                        out += GestureCommand.DragStart(
+                            x, y, fromX = singleStart.x, fromY = singleStart.y,
+                        )
                     }
                 }
             }
@@ -291,7 +303,8 @@ class TouchGestureMachine(
                 if (singleDragging) {
                     out += GestureCommand.DragEnd(x, y)
                 } else if (!longPressFired) {
-                    out += GestureCommand.TapLeft(x, y)
+                    // 轻点按落点发送：抬手前手指抖动不该把点击位置带偏。
+                    out += GestureCommand.TapLeft(singleStart.x, singleStart.y)
                 }
                 pointers.clear()
                 mode = Mode.IDLE

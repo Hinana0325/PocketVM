@@ -73,7 +73,9 @@ DesktopSize 改尺寸、增量更新循环、等比黑边显示、绝对定位�
 - RFB 3.8 握手、安全 None/密码、ServerInit、SetPixelFormat（32bpp）、
   SetEncodings（ZRLE、Hextile、CopyRect、Raw、DesktopSize 伪编码）。
 - FramebufferUpdate 增量请求循环，解码到 Bitmap，Compose Canvas
-  等比缩放显示；分辨率变化（DesktopSize）重建 Bitmap。
+  等比缩放显示；分辨率变化（DesktopSize）重建 Bitmap，并**持续请求整屏
+  直到新缓冲被补齐**（改尺寸时丢弃旧尺寸下解出的脏区，`coversFully` 判定；
+  iDroid `924da7b` 的教训：只补一次会一直画旧缓冲）。
 - 触控：单指移动=指针移动，点击=左键，两个触控模式
   （绝对定位 / 触控板相对移动），先做绝对定位。
 - 软键盘：隐藏输入框接 IME，逐字发 keysym（ASCII 直映射，
@@ -90,7 +92,9 @@ TouchGestureMachine 纯逻辑）+ `runtime/vnc/ViewTransform.kt`（缩放/平移
 - 修饰键面板（Ctrl/Alt/Shift/Win 粘滞键，可叠加、再点取消、下一次按键后
   自动释放）、功能键 F1–F12、方向键/Home/End/Ins/Del/PgUp/PgDn/Esc/Tab/
   Enter/退格；Ctrl+Alt+Del 走 `onGuestCombo`（QMP send-key 已有通道）。
-- 单指：点按=左键、拖动=左键拖动、长按=右键；双指：点按=右键，
+- 单指：点按=左键、拖动=左键拖动、长按=右键；**轻点与拖动都在手指落点
+  生效**（`DragStart.fromX/fromY`，从黑边滑进画面时按下点不会被带偏）；
+  双指：点按=右键，
   1x 时上下滑=滚轮（自然滚动，单次封顶 20 格），捏合以质心为焦点缩放
   （1x–4x），放大后双指拖动=平移（边界钳制）；「适应画面」一键复位。
 - Send text：对话框粘贴整段文本逐字转 keysym 发送（上限 2000 字符，

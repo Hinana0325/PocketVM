@@ -75,6 +75,13 @@ class RfbClient(
     @Volatile
     private var lastRequestAtMs = 0L
 
+    /**
+     * 改过尺寸、还没收到覆盖整屏的一帧。置位期间一律发非增量请求，
+     * 直到新缓冲被整屏补齐（否则客户端会一直画旧缓冲/黑屏）。
+     */
+    @Volatile
+    private var awaitingFullFrame = false
+
     @Volatile
     var frameBuffer: FrameBuffer? = null
         private set
@@ -326,8 +333,12 @@ class RfbClient(
                         val encoding = reader.readU32()
                         if (encoding == Rfb.ENCODING_DESKTOP_SIZE) {
                             if (w in 1..MAX_DIMENSION && h in 1..MAX_DIMENSION) {
+                                // 尺寸一变，本帧此前解出的脏区坐标就作废了
+                                // （它们属于旧缓冲），必须丢掉，靠随后的全量补齐。
+                                dirty.clear()
                                 fb.resize(w, h)
                                 resized = true
+                                awaitingFullFrame = true
                                 listener.onResize(w, h)
                             }
                         } else {
@@ -338,11 +349,18 @@ class RfbClient(
                     }
                     if (dirty.isNotEmpty() || resized) {
                         // 阶段 3 脏矩形合并：相交/紧贴的脏区合成外接矩形再交给 UI。
-                        listener.onFrame(fb, mergeDirtyRects(dirty, fb.width, fb.height))
+                        val merged = mergeDirtyRects(dirty, fb.width, fb.height)
+                        listener.onFrame(fb, merged)
+                        // 只有当一帧（合并后）覆盖整块缓冲，才算新的画面真的换上了；
+                        // 否则继续保持非增量请求，重绘到缓冲换新为止
+                        // （iDroid 924da7b：resize 后只请求一次、客户端还在画旧缓冲）。
+                        if (awaitingFullFrame && coversFully(merged, fb.width, fb.height)) {
+                            awaitingFullFrame = false
+                        }
                     }
-                    // 请求下一帧：增量；刚改尺寸则全量补齐新帧缓冲。
+                    // 请求下一帧：增量；刚改尺寸或还在等全量补齐则要非增量（整屏）。
                     requestUpdate(
-                        incremental = !resized, x = 0, y = 0,
+                        incremental = !(resized || awaitingFullFrame), x = 0, y = 0,
                         width = fb.width, height = fb.height,
                     )
                 }

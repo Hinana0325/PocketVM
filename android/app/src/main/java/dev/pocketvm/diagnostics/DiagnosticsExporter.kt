@@ -1,10 +1,8 @@
 package dev.pocketvm.diagnostics
 
-import android.app.ActivityManager
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import android.content.Intent
-import android.os.Build
 import androidx.core.content.FileProvider
 import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.storage.VmStorageLayout
@@ -24,6 +22,7 @@ import java.util.zip.ZipOutputStream
 class DiagnosticsExporter @Inject constructor(
     @ApplicationContext context: Context,
     private val layout: VmStorageLayout,
+    private val manifests: RunManifestStore,
 ) {
 
     private val appContext = context.applicationContext
@@ -70,8 +69,18 @@ class DiagnosticsExporter @Inject constructor(
                 }
             }
 
-            add("device.txt", deviceReport().toByteArray())
+            // 环境快照（iDroid v0.12 #2）：温控档位、电池白名单、CPU 拓扑、
+            // 执行层/AVF 状态都写进来——「同样的参数换台机器就不崩」的答案
+            // 往往在这一屏里，而不是在日志里。
+            add("device.txt", environmentSnapshot(environmentSummary).toByteArray())
             environmentSummary?.let { add("qemu-probe.txt", it.toByteArray()) }
+            // 最近一次失败（已剔旧）：读包的人先看这一份，不必自己在几十个
+            // run-*.json 里翻，也不会把旧版本/干净关机的记录当成这次的病因。
+            val runs = runCatching { manifests.listAll(vmId) }.getOrDefault(emptyList())
+            add(
+                "vm/last-failure.txt",
+                FailureHistory.render(runs, appVersion(), System.currentTimeMillis()).toByteArray(),
+            )
             // The agent feed goes in first: when QEMU dies inside machine init it
             // writes nothing to run-*.log, so this stream is the only account of
             // what the app was doing up to that point.
@@ -106,6 +115,7 @@ class DiagnosticsExporter @Inject constructor(
     fun preview(vmId: String, config: VmConfig? = null): DiagnosticsPreview {
         val candidates = mutableListOf<Pair<String, Long>>()
         candidates += "device.txt" to 0L
+        candidates += "vm/last-failure.txt" to 0L
         val vmDir = layout.vmDir(vmId)
         candidates += "vm/config.json" to (config?.let { 0L } ?: File(vmDir, "config.json").length())
         layout.agentFeedFile().takeIf { it.isFile }?.let {
@@ -128,29 +138,21 @@ class DiagnosticsExporter @Inject constructor(
         }
     }
 
-    private fun deviceReport(): String {
-        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val mem = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-        return buildString {
-            appendLine("PocketVM diagnostics")
-            appendLine("time=${Date()}")
-            appendLine("app=${appContext.packageName} version=${appVersion()}")
-            appendLine("model=${Build.MANUFACTURER} ${Build.MODEL}")
-            appendLine("device=${Build.DEVICE} product=${Build.PRODUCT}")
-            appendLine("android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT}")
-            appendLine("abis=${Build.SUPPORTED_ABIS.joinToString(",")}")
-            appendLine("soc=${dev.pocketvm.runtime.DeviceInfo.socLabel()}")
-            appendLine("pageSizeKb=${dev.pocketvm.runtime.DeviceInfo.pageSizeKb()}")
-            appendLine("nativeLibraryDir=${appContext.applicationInfo.nativeLibraryDir}")
-            appendLine("totalMemMb=${mem.totalMem / (1024 * 1024)}")
-            appendLine("availMemMb=${mem.availMem / (1024 * 1024)}")
-            appendLine("lowMemory=${mem.lowMemory}")
-            appendLine("storageRoot=${layout.root.absolutePath}")
-            appendLine("storageFreeMb=${layout.freeSpaceBytes() / (1024 * 1024)}")
-        }
-    }
+    /**
+     * 环境快照正文：事实全部现场读（不猜值），AVF 能力用只读探测，
+     * 执行层细节在 qemu-probe.txt 里，这里只留指路。
+     */
+    private fun environmentSnapshot(environmentSummary: String?): String =
+        DiagnosticsEnvironment.collect(
+            context = appContext,
+            layout = layout,
+            executorLine = environmentSummary?.let { "见 qemu-probe.txt" },
+            avfLine = runCatching { dev.pocketvm.runtime.avf.AvfProbe.check(appContext).summary }
+                .getOrNull(),
+        )
 
-    private fun appVersion(): String = runCatching {
+    /** 当前 App 版本名；读不到时返回 null（[FailureHistory] 会据此跳过版本剔除）。 */
+    private fun appVersion(): String? = runCatching {
         appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
-    }.getOrNull() ?: "unknown"
+    }.getOrNull()
 }

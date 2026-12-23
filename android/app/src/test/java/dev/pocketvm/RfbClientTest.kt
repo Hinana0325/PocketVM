@@ -195,6 +195,84 @@ class RfbClientTest {
     }
 
     @Test
+    fun `改尺寸后未补齐则继续请求全量`() {
+        // iDroid 924da7b：resize 后只补一次、客户端还在画旧缓冲。这里钉住
+        // 「补齐到整屏为止」：部分帧到达时仍要发非增量请求，整屏帧之后才回增量。
+        val pipe = pipe()
+        val serverError = arrayOfNulls<Throwable>(1)
+        val fullyRequested = CountDownLatch(1)
+        val incrementalAfterPatch = CountDownLatch(1)
+        val serverThread = Thread {
+            try {
+                run {
+                    val input = pipe.serverInput
+                    val output: OutputStream = pipe.serverOutput
+                    output.write("RFB 003.008\n".toByteArray())
+                    readFully(input, 12)
+                    output.write(byteArrayOf(1, 1)) // None
+                    check(input.read() == 1)
+                    output.write(byteArrayOf(0, 0, 0, 0))
+                    check(input.read() == 1)
+                    output.write(serverInit(4, 2, "fake"))
+                    output.flush()
+                    readFully(input, 20 + 24)
+                    readFully(input, 10) // 首帧全量请求
+                    // 改尺寸到 2x2
+                    output.write(
+                        byteArrayOf(
+                            0, 0, 0, 1,
+                            0, 0, 0, 0, 0, 2, 0, 2,
+                            0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x21,
+                        ),
+                    )
+                    output.flush()
+                    check(readFully(input, 10)[1].toInt() == 0) { "改尺寸后应发全量请求" }
+                    // 只补了一个 1x1 角：不算补齐
+                    output.write(
+                        byteArrayOf(
+                            0, 0, 0, 1,
+                            0, 0, 0, 0, 0, 1, 0, 1,
+                            0, 0, 0, 0, // Raw
+                            0, 0, 0xFF.toByte(), 0,
+                        ),
+                    )
+                    output.flush()
+                    val stillFull = readFully(input, 10)
+                    check(stillFull[1].toInt() == 0) { "只补一部分时仍应全量" }
+                    fullyRequested.countDown()
+                    // 整屏 2x2 补齐
+                    val frame = ArrayList<Byte>()
+                    frame.addAll(listOf<Byte>(0, 0, 0, 1))
+                    frame.addAll(listOf<Byte>(0, 0, 0, 0, 0, 2, 0, 2, 0, 0, 0, 0))
+                    repeat(4) { frame.addAll(listOf<Byte>(0, 0, 0, 0)) }
+                    output.write(frame.toByteArray())
+                    output.flush()
+                    val backToIncremental = readFully(input, 10)
+                    if (backToIncremental[1].toInt() == 1) incrementalAfterPatch.countDown()
+                }
+            } catch (t: Throwable) {
+                serverError[0] = t
+            }
+        }
+        serverThread.isDaemon = true
+        serverThread.start()
+
+        val listener = RecordingListener()
+        val client = RfbClient(
+            port = 5900, listener = listener,
+            connectionFactory = { pipe.connection },
+            minFrameIntervalMs = 0L,
+        )
+        client.connect()
+        assertTrue(listener.connected.await(5, TimeUnit.SECONDS))
+        assertTrue(fullyRequested.await(5, TimeUnit.SECONDS))
+        assertTrue(incrementalAfterPatch.await(5, TimeUnit.SECONDS))
+        client.close()
+        serverThread.join(5_000)
+        serverError[0]?.let { throw AssertionError("假服务端失败", it) }
+    }
+
+    @Test
     fun `VNC 密码握手`() {
         val pipe = pipe()
         val serverError = arrayOfNulls<Throwable>(1)

@@ -62,7 +62,7 @@ bash scripts/verify.sh                      # 提交前自检（执行层架构 
 | `scripts/verify.sh` | 通过：执行层 aarch64、单测通过、`extractNativeLibs=true` |
 | APK | 57.6 MB，`android/app/build/outputs/apk/perf/app-perf.apk` |
 
-宿主机有 `qemu-img` / `qemu-io`，`Qcow2CreatorTest` 的 10 个用例全部实跑，未因 `assumeTrue` 跳过。当前测试规模以 `:app:testDebugUnitTest` 实跑为准（2026-12-23 为 56 套件 / 493 用例）。
+宿主机有 `qemu-img` / `qemu-io`，`Qcow2CreatorTest` 的 10 个用例全部实跑，未因 `assumeTrue` 跳过。当前测试规模以 `:app:testDebugUnitTest` 实跑为准（2026-12-23 为 57 套件 / 498 用例）。
 
 ## 磁盘占用
 

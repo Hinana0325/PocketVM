@@ -261,8 +261,12 @@ fun VncConsoleTab(
                                         sendPointer(Rfb.BUTTON_RIGHT, cmd.x, cmd.y)
                                         sendPointer(0, cmd.x, cmd.y)
                                     }
-                                    is GestureCommand.DragStart ->
+                                    is GestureCommand.DragStart -> {
+                                        // 先在落点按下，再拖到当前点：手指从黑边
+                                        // 滑进画面时按下点也不会偏进画面里。
+                                        sendPointer(Rfb.BUTTON_LEFT, cmd.fromX, cmd.fromY)
                                         sendPointer(Rfb.BUTTON_LEFT, cmd.x, cmd.y)
+                                    }
                                     is GestureCommand.DragMove ->
                                         sendPointer(Rfb.BUTTON_LEFT, cmd.x, cmd.y)
                                     is GestureCommand.DragEnd ->

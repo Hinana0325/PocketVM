@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.pocketvm.data.ThemeMode
+import dev.pocketvm.runtime.BatteryOptimization
 import dev.pocketvm.runtime.CapabilityProbe
 import dev.pocketvm.runtime.ProbeItem
 import dev.pocketvm.runtime.ProbeSeverity
@@ -101,6 +102,11 @@ fun EnvironmentScreen(
             val env = state.env
             val context = LocalContext.current
             val avfReadiness = remember(state.env) { AvfProbe.check(context) }
+            // 电池白名单现场读（H4 冻结的唯一 App 侧缓解）；从系统设置回来后
+            // 点「重新检测」会重建 state.env，这一项跟着刷新。
+            val batteryWhitelisted = remember(state.env) {
+                runCatching { BatteryOptimization.isWhitelisted(context) }.getOrNull()
+            }
             val report = CapabilityProbe.environmentReport(
                 deviceMemoryMb = state.deviceMemoryMb,
                 executorReady = env?.ready,
@@ -112,6 +118,7 @@ fun EnvironmentScreen(
                 },
                 vms = state.vms.map { it.name to it.memoryMb },
                 avf = avfReadiness,
+                batteryWhitelisted = batteryWhitelisted,
             )
             SectionCard(
                 title = "能力检查",

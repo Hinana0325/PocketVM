@@ -99,6 +99,12 @@ fun mergeDirtyRects(rects: List<Rect>, width: Int, height: Int): List<Rect> {
     return current
 }
 
+/** 这批脏区是否已覆盖整块帧缓冲（改尺寸后「补齐到换新」的判据）。 */
+fun coversFully(rects: List<Rect>, width: Int, height: Int): Boolean {
+    if (width <= 0 || height <= 0) return false
+    return rects.any { it.x <= 0 && it.y <= 0 && it.right >= width && it.bottom >= height }
+}
+
 /** 客户机帧缓冲：ARGB 像素数组。尺寸变化时整体重建（内容由全量更新补齐）。 */
 class FrameBuffer(width: Int, height: Int) {
     var width: Int = width

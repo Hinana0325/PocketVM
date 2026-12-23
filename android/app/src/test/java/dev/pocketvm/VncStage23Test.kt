@@ -113,7 +113,8 @@ class VncStage23Test {
             m.onPointer(1, 53f, 62f, pressed = true, previousPressed = true, timeMs = 100L),
         )
         assertEquals(
-            listOf(GestureCommand.TapLeft(53f, 62f)),
+            // 轻点按落点发送（50,60），不是抬手时的（53,62）。
+            listOf(GestureCommand.TapLeft(50f, 60f)),
             m.onPointer(1, 53f, 62f, pressed = false, previousPressed = true, timeMs = 200L),
         )
         assertNull(m.pendingLongPressDeadlineMs())
@@ -128,7 +129,8 @@ class VncStage23Test {
             m.onPointer(1, 18f, 10f, true, true, 50L),
         )
         assertEquals(
-            listOf(GestureCommand.DragStart(30f, 10f)),
+            // 按下点在落点 (10,10)，当前位置 (30,10)。
+            listOf(GestureCommand.DragStart(30f, 10f, fromX = 10f, fromY = 10f)),
             m.onPointer(1, 30f, 10f, true, true, 100L),
         )
         assertEquals(

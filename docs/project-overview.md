@@ -158,7 +158,7 @@ sequenceDiagram
 
 ## 测试
 
-- **56 个测试套件、493 个纯 JVM 用例**（6 个依赖宿主机 `qemu-img` / `qemu-io` 的用例按 `assumeTrue` 跳过），无 Robolectric / `androidTest`
+- **57 个测试套件、498 个纯 JVM 用例**（6 个依赖宿主机 `qemu-img` / `qemu-io` 的用例按 `assumeTrue` 跳过），无 Robolectric / `androidTest`
 - CI：GitHub Actions（JDK 17 + Android SDK 37）
 - 本机自检：`scripts/verify.sh`（架构/测试/APK 结构）
 - Windows 本机可直接运行 `.\gradlew.bat :app:testDebugUnitTest`：`gradlew.bat` 清理 PATH 未闭合双引号，`Test` 任务用 Manifest Pathing Jar 规避 32K 命令行限制
