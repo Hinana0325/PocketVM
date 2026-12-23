@@ -7,7 +7,7 @@
 - **P0 已完成**：`gradlew.bat` 清理 PATH 中第三方工具遗留的未闭合双引号；`:app:testDebugUnitTest` 通过 Manifest Pathing Jar 规避 Windows 32K 命令行限制。本机当前全量实跑 386 个纯 JVM 单测、0 失败，6 个依赖宿主机 `qemu-img` / `qemu-io` 的用例按 `assumeTrue` 跳过。
 - **P1.2 已完成**：移除 `material-icons-extended`，只保留 `material-icons-core`；15 个扩展图标落到 `ui/icons/PocketVmIcons.kt`。Debug APK 从 2026-11-12 旧包的 93.29 MB 降到 62.78 MB（-30.53 MB；旧包仍含 extended，是主要差异）。
 - **P1.3 已完成**：控制台日志/串口从 `UiState` 拆成独立的 `consoleLog: StateFlow<ConsoleLogState>`，`ConsoleScreen` 自己收集；性能采样也从 `UiState` 拆成独立的 `metricsByVm: StateFlow<Map<String, VmMetrics?>>`，列表/详情/控制台按需收集。`tickLog` 只在控制台活跃时读日志/串口，根 `UiState` 不再因日志或 1Hz 性能采样重组。
-- **P1.4 阶段完成（2026-11-19）**：`VmSession.kt` 从 2152 行降到 1476 行，四块执行路径已拆成单一职责组件。①「串口监听 + UEFI Shell 自动救援」在 `runtime/SerialRescueWatcher.kt`；②「运行期快照控制」在 `runtime/LiveSnapshotController.kt`；③「运行期看门狗」在 `runtime/VmWatchdogController.kt`（5 秒采样 QMP/VNC/串口/线程 CPU，异常窗口仍发 `watchdog.*` 事件，`VmSession` 只保留诊断回调）；④「启动降级阶梯」在 `runtime/QemuLaunchLadder.kt`（标准→兼容→最小、每 attempt 独立 runId/log/manifest、manifest 先落盘、QMP + 2.5 秒稳定窗口、bootImage/CD/USB 输入降级、失败汇总均原样保留），`VmSession` 只保留预检、生命周期与监控接线。`LaunchOutcome` 也已迁到独立文件。真机启动/停止已验证（2026-11-19）：`run-5795f701` 看门狗 seq 1–8 全 `HEALTHY`，停止后 `exit=0`、`stop.done(alive=false)`、界面显示「已退出 (exit=0)」。剩余预检与 Apple T8030 链路仍在 `VmSession`，后续要压到 500–600 行需继续拆这两块。
+- **P1.4 完成（2026-12-23）**：`VmSession.kt` 再从 1476 行降到 1045 行（拆分前 2152 行），剩余两块已拆：⑤「启动前预检」在 `runtime/LaunchPreflight.kt`（Android 磁盘检查、环境探测与 `environmentSummary`、配置校验/拒绝文案、固件与 UEFI vars 重置、虚拟磁盘置备与异常退出后一致性检查、QEMU 共享数据、QMP/串口 socket 与文件权限预检、TPM 2.0 启动、VNC 端口避让、El Torito 引导镜像；通过 Hooks 回写状态/失败/TPM 会话，不抢锁）；⑥「iPhone 11（Apple T8030）启动链」在 `runtime/AppleLaunchRunner.kt`（Inferno 二进制探测、iOS 资源自愈与校验、恢复模式/companion USB 参数翻译、argv/manifest、拉起与 20 秒 QMP + 15 秒稳定窗口判活、panic 归因）；`LaunchPreflight.kt` 内的 `LaunchChecks` 收敛了端口/socket/文件权限/上次异常退出判定，供 Apple 路径复用。2026-11-19 的拆分记录：`VmSession.kt` 2152→1476 行，四块执行路径已拆成单一职责组件。①「串口监听 + UEFI Shell 自动救援」在 `runtime/SerialRescueWatcher.kt`；②「运行期快照控制」在 `runtime/LiveSnapshotController.kt`；③「运行期看门狗」在 `runtime/VmWatchdogController.kt`（5 秒采样 QMP/VNC/串口/线程 CPU，异常窗口仍发 `watchdog.*` 事件，`VmSession` 只保留诊断回调）；④「启动降级阶梯」在 `runtime/QemuLaunchLadder.kt`（标准→兼容→最小、每 attempt 独立 runId/log/manifest、manifest 先落盘、QMP + 2.5 秒稳定窗口、bootImage/CD/USB 输入降级、失败汇总均原样保留），`VmSession` 只保留预检、生命周期与监控接线。`LaunchOutcome` 也已迁到独立文件。真机启动/停止已验证（2026-11-19）：`run-5795f701` 看门狗 seq 1–8 全 `HEALTHY`，停止后 `exit=0`、`stop.done(alive=false)`、界面显示「已退出 (exit=0)」。预检与 Apple T8030 链路已于 2026-12-23 拆出（见上）；`VmSession` 现留生命周期、停止流程、健康/性能监控与 `awaitExit` 收尾。本轮拆分后 `:app:compileDebugKotlin` 与全量单测已跑（470 tests，1 个 `/proc` 环境相关用例 `VmMetricsRealProcTest` 在本云主机因 `/bin/sh` 的 VmRSS 读数为 0 失败，与拆分无关），真机启动/停止复验待做。
 - **P2.5 已完成（2026-12-23）**：Gradle Daemon 已为 `-Xmx2560m`；Configuration Cache 已在 `gradle.properties` 默认启用（`org.gradle.configuration-cache=true`），实测 `:app:testDebugUnitTest` 首次存储、二次复用（55s → 26s，配置阶段被跳过）。为符合缓存规范改写两处任务闭包：`verifyQemuPacPatch` 不再捕获脚本顶层 val/`file(...)`；Windows pathing-jar 的 `doFirst` 不再引用 `project`/`temporaryDir`（临时目录与 FileCollection 在配置期取好）。需要绕过时加 `--no-configuration-cache`。
 - **P2.6 已完成（2026-11-19）**：新增 `VmSessionHostTest` / `DiskProvisionerTest` / `LogCleanupWorkerTest`；全量 386 个纯 JVM 单测、0 失败、6 个按 `assumeTrue` 跳过。为纯 JVM 可测性做了三处小改造：VNC 端口选择抽成 `VncPortAllocator`；`DiskProvisioner` 增加测试专用 qemu-img provider 构造；`LogCleanup` 增加按目录运行的入口。顺手修了宿主并发准入：内存预算抽成 `MemoryReservation`，锁内统计「已预留」而非只统计 `isRunning`，两台 VM 同时启动时只有一台能通过检查。最新 Debug APK 已覆盖安装到小米 14 Pro，2 台 VM 与 15G 数据保留；真机冒烟启动后 vCPU 101%、RSS 1059 MB，停止后界面显示 `已退出 (exit=0)`，QEMU 进程已消失。
 - **签名收口（2026-11-19）**：`dev.pocketvm` 主包已从旧的 GitHub Actions runner debug key（`ace986…`）迁移到本机 Sideload key（`69c6…`）；15G 外部数据与 Room 配置先备份、卸载重装、再恢复，2 台虚拟机均在。CI 的 `apk-branch.yml` / `release.yml` 在缺少 `SIGNING_KEY` 时改为直接失败，不再生成无法覆盖安装的 runner debug key 包。根因见 `docs/troubleshooting.md` 的「APK 覆盖安装报签名不匹配」。
@@ -21,7 +21,7 @@
 | **1. 突破 Windows 命令行超长，恢复本地 Gradle 单测** | 工程化 / 体验 | 已解除 Windows 本机无法跑单测的阻塞，386 个纯 JVM 单测可本地实跑 | 🔴 P0 (最高，已完成) |
 | **2. 依赖瘦身：移除 `material-icons-extended`** | 构建 / 包体积 | 实测 Debug APK 减少 30.53 MB，dex 编译同时变快 | 🟡 P1（已完成） |
 | **3. UI 状态解耦与 `tickLog` 轮询空转优化** | 性能 / CPU & 功耗 | 消除后台及非控制台界面的每秒无谓 I/O 与 Compose 根重组 | ✅ P1（已完成） |
-| **4. `VmSession.kt` 架构拆分与职责解耦** | 架构 / 可维护性 | 四块执行路径已拆为单一职责组件，`VmSession` 从 2152 行降到 1476 行 | 🟡 P1（阶段完成：串口/快照/看门狗/启动阶梯已拆） |
+| **4. `VmSession.kt` 架构拆分与职责解耦** | 架构 / 可维护性 | 六块执行路径全部拆为单一职责组件，`VmSession` 从 2152 行降到 1045 行 | ✅ P1（已完成：串口/快照/看门狗/启动阶梯/预检/Apple T8030） |
 | **5. Gradle 配置加速与 Configuration Cache 评估** | 构建性能 | 提升本地增量构建与索引响应速度 | 🟢 P2（已完成：堆上调 + Configuration Cache 默认启用） |
 | **6. 补充并发与边界单元测试** | 质量保障 | 覆盖 `VmSessionHost` 与多机同跑的竞态条件 | 🟢 P2（已完成 2026-11-19） |
 
@@ -82,7 +82,7 @@
 ### 4. `VmSession.kt` 架构拆分 (P1，阶段完成)
 
 #### 现状
-`VmSession.kt` 当前 1476 行（拆分前 2152 行），四块执行路径已拆；仍保留：
+`VmSession.kt` 当前 1045 行（拆分前 2152 行），六块执行路径已拆（预检 → `LaunchPreflight.kt`、Apple T8030 → `AppleLaunchRunner.kt`）；仍保留：
 - QEMU 进程守护与优雅关机（QMP `system_powerdown` -> `quit` -> `kill`）
 - 启动前预检（校验、固件、磁盘置备、socket/路径检查、VNC 端口、引导镜像）
 - 性能指标采集协同与 `awaitExit` 生命周期收尾
@@ -97,7 +97,8 @@
 - `runtime/QemuLaunchLadder.kt`：接管标准→兼容→最小降级循环、每 attempt 独立 runId/log/manifest、manifest 先落盘、QMP 握手 + 2.5 秒稳定窗口、bootImage/CD/USB 输入降级、config-fatal 中止与失败汇总；`VmSession` 只保留预检、进程/QMP 字段和成功后的监控/串口接线。
 - 真机验证（2026-11-19，覆盖启动阶梯与看门狗）：小米 14 Pro 上启动 Android VM 后 `attempt.start` / `attempt.qmp` / `attempt.running` 依次到达，QEMU pid 30630 存活、vCPU 绑核 `perf.armed` 生效、`serial.connected` 到达、`run-5795f701.serial.log` 写入 `BdsDxe: starting Boot0004`；`run-5795f701.watchdog.jsonl` 采样 seq 1–8 均为 `verdict=HEALTHY`、`qmp_ok=true`、`vnc_banner=RFB 003.008`。停止后 `stop.requested` → `serial.closed` → `run.exit(exit=0, stoppedByUser=true)` → `stop.done(alive=false)`，QEMU 进程消失，重新打开 App 后界面显示「已退出 (exit=0)」与「已由用户停止」。
 - 快照控制器本次只做编译与全量单测回归，**未在真机执行 `savevm`/`loadvm`**；真正的快照往返仍待后续验证。
-- 启动阶梯拆分后全量单测仍为 386 tests / 45 suites / 0 failures / 0 errors / 6 skipped；真机启动/停止冒烟已完成，剩余预检与 Apple T8030 链路尚未拆出。
+- 启动阶梯拆分后全量单测仍为 386 tests / 45 suites / 0 failures / 0 errors / 6 skipped；真机启动/停止冒烟已完成。
+- 预检与 Apple T8030 拆分（2026-12-23）：`VmSession.kt` 1476 → 1045 行；新增 `runtime/LaunchPreflight.kt` 与 `runtime/AppleLaunchRunner.kt`，`VmSession` 只留生命周期、停止、健康/性能监控与 `awaitExit` 收尾。
 
 #### 重构解耦路径
 ```mermaid
@@ -130,7 +131,7 @@ classDiagram
     VmSession --> LiveSnapshotController
     VmSession --> VmWatchdogController
 ```
-- **收益**：核心文件从 2152 行降至 1476 行；串口、快照、看门狗、启动阶梯已可独立演进。距离 500–600 行目标还需拆出预检与 Apple T8030 链路。
+- **收益**：核心文件从 2152 行降至 1045 行；串口、快照、看门狗、启动阶梯、预检、Apple T8030 六块已可独立演进。
 
 ---
 

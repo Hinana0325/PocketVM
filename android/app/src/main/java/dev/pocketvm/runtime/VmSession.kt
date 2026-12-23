@@ -7,6 +7,7 @@ import android.os.PowerManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.pocketvm.core.config.ConfigValidator
 import dev.pocketvm.core.config.ValidationInput
+import dev.pocketvm.core.config.ValidationReport
 import dev.pocketvm.core.model.BootStage
 import dev.pocketvm.core.model.CdTransport
 import dev.pocketvm.core.model.LaunchProfile
@@ -34,7 +35,6 @@ import dev.pocketvm.diagnostics.VmMetricsSampler
 import dev.pocketvm.diagnostics.VncBannerProbe
 import dev.pocketvm.diagnostics.WatchdogDetector
 import dev.pocketvm.diagnostics.WatchdogLog
-import dev.pocketvm.storage.AppleAssets
 import dev.pocketvm.storage.CheckOutcome
 import dev.pocketvm.storage.DiskProvisioner
 import dev.pocketvm.storage.DiskResult
@@ -296,233 +296,53 @@ class VmSession @Inject constructor(
         stopRequested = false
         preflightNote = null
         bootStage = BootStage.FIRMWARE
-        val notes = mutableListOf<String>()
-        val probe = withContext(Dispatchers.IO) { environment.resolve(layout) }
-        environmentSummary = buildString {
-            appendLine("nativeLibraryDir=${appContext.applicationInfo.nativeLibraryDir}")
-            appendLine("systemBinary=${probe.systemBinary?.file?.absolutePath} version=${probe.systemBinary?.version}")
-            appendLine("imageBinary=${probe.imageBinary?.file?.absolutePath} diagnostic=${probe.imageBinary?.diagnostic}")
-            appendLine("staticExecProbe=${probe.staticExecOk}")
-            appendLine("device=${DeviceInfo.vendor()} ${Build.MODEL} soc=${DeviceInfo.socLabel()} abi=${DeviceInfo.abi()}")
-            appendLine("pageSizeKb=${DeviceInfo.pageSizeKb()} totalMemMb=${deviceMemoryMb()}")
-            appendLine("launchMode=${config.launchMode}")
-            probe.abortReason?.let { appendLine("abortReason=$it") }
-        }
 
-        AgentFeed.event(
-            "probe",
-            "binary" to probe.systemBinary?.file?.absolutePath,
-            "version" to probe.systemBinary?.version,
-            "origin" to probe.systemBinary?.origin,
-            "executable" to probe.systemBinary?.executable,
-            "qemuImg" to probe.imageBinary?.file?.absolutePath,
-            "staticExec" to probe.staticExecOk,
-            "ready" to probe.ready,
-            "abortReason" to probe.abortReason,
-        )
+        // 预检（环境探测/校验/固件/磁盘/共享数据/socket/TPM/端口/引导镜像）已拆到
+        // LaunchPreflight；这里只消费结果并发起降级阶梯。
+        val preflight = LaunchPreflight(
+            appContext = appContext,
+            layout = layout,
+            environment = environment,
+            firmwareManager = firmwareManager,
+            diskProvisioner = diskProvisioner,
+            manifests = manifests,
+            validator = validator,
+            tpmManager = tpmManager,
+            hooks = object : LaunchPreflight.Hooks {
+                override fun preparing(label: String) {
+                    _state.value = VmRuntimeState.Preparing(config.id, label)
+                }
+
+                override fun environmentSummary(): String? = this@VmSession.environmentSummary
+
+                override fun setEnvironmentSummary(summary: String) {
+                    environmentSummary = summary
+                }
+
+                override fun fail(message: String, hint: String?): LaunchOutcome =
+                    this@VmSession.fail(config.id, message, hint)
+
+                override fun rejected(validation: ValidationReport, probeDetail: String?): LaunchOutcome {
+                    val first = validation.errors.first()
+                    _state.value = VmRuntimeState.Failed(config.id, first.message, probeDetail)
+                    return LaunchOutcome.Rejected(validation)
+                }
+
+                override fun onTpmSession(session: SoftwareTpmSession) {
+                    synchronized(stateLock) { tpmSession = session }
+                }
+
+                override fun deviceMemoryMb(): Long = this@VmSession.deviceMemoryMb()
+            },
+        ).run(config)
+        val plan = when (preflight) {
+            is PreflightResult.Failed -> return@withLock preflight.outcome
+            is PreflightResult.Ready -> preflight.plan
+        }
 
         val vmDir = layout.vmDir(config.id)
-        val disk = layout.diskFile(config.id)
-        val vars = layout.varsFile(config.id)
         val iso = config.isoPath?.let(::File)
-
-        // 1. Validate before touching the filesystem.
-        val validation = validator.validate(
-            ValidationInput(
-                config = config,
-                firmwareCode = firmwareManager.resolve(config),
-                firmwareVars = vars,
-                isoFile = iso,
-                diskParentWritable = vmDir.exists() && vmDir.canWrite(),
-                deviceMemoryMb = deviceMemoryMb(),
-                freeSpaceBytes = layout.freeSpaceBytes(),
-                qemuAvailable = probe.ready,
-                qemuDetail = probe.abortReason,
-            ),
-        )
-        AgentFeed.event(
-            "validation",
-            "errors" to validation.errors.map { it.code },
-            "warnings" to validation.warnings.map { it.code },
-        )
-        if (validation.hasErrors) {
-            val first = validation.errors.first()
-            _state.value = VmRuntimeState.Failed(config.id, first.message, probe.abortReason)
-            AgentFeed.event(
-                "session.rejected",
-                "vm" to config.id,
-                "code" to first.code,
-                "message" to first.message,
-            )
-            return@withLock LaunchOutcome.Rejected(validation)
-        }
-
-        val binary = probe.usable
-            ?: return@withLock LaunchOutcome.Failed("未找到可执行的 QEMU。", probe.abortReason)
-
-        // When booting from CD, start with a clean UEFI variable store. A previously
-        // installed OS (e.g. Windows) leaves its BootOrder — "Windows Boot Manager"
-        // etc. — persisted in vars.fd, which then outranks the freshly mounted CD
-        // even though the CD carries bootindex=1. Resetting vars makes the firmware
-        // re-enumerate and puts the CD first, so selecting an ISO actually boots it.
-        // When no ISO is attached (boot from the virtual disk), vars is left intact.
-        if (config.bootFromCd && iso != null && vars.exists()) {
-            if (runCatching { vars.delete() }.isSuccess) {
-                notes += "已从 CD 启动：重置 UEFI 变量存储，使新挂的 ISO 优先于磁盘上已安装的系统"
-            }
-        }
-
-        _state.value = VmRuntimeState.Preparing(config.id, "准备 UEFI 固件")
-        val firmware = when (val result = withContext(Dispatchers.IO) { firmwareManager.prepare(config, vars) }) {
-            is FirmwareResult.Failure -> return@withLock fail(config.id, result.message)
-            is FirmwareResult.Ready -> {
-                result.note?.let { notes += it }
-                result.files
-            }
-        }
-        AgentFeed.event(
-            "firmware",
-            "code" to firmware.codePath,
-            "codeBytes" to File(firmware.codePath).length(),
-            "vars" to firmware.varsPath,
-            "varsBytes" to File(firmware.varsPath).length(),
-        )
-
-        _state.value = VmRuntimeState.Preparing(config.id, "准备虚拟磁盘")
-        val diskReady = when (val result = withContext(Dispatchers.IO) { diskProvisioner.ensure(config, disk) }) {
-            is DiskResult.Failure -> return@withLock fail(config.id, result.message)
-            is DiskResult.Ready -> result
-        }
-        AgentFeed.event(
-            "disk",
-            "path" to diskReady.file.absolutePath,
-            "format" to diskReady.format,
-            "created" to diskReady.created,
-            "usedBytes" to diskReady.file.length(),
-        )
-
-        // A previous session that died (killed by Android, crash, power loss) can
-        // leave a qcow2 with leaked or inconsistent metadata. Booting on top of
-        // that is how a repairable image becomes an unrecoverable one.
-        val unclean = withContext(Dispatchers.IO) {
-            !diskReady.created && lastRunWasUnclean(config.id)
-        }
-        if (unclean) {
-            _state.value = VmRuntimeState.Preparing(config.id, "检查虚拟磁盘一致性")
-            val check = withContext(Dispatchers.IO) { diskProvisioner.check(diskReady.file) }
-            AgentFeed.event("disk.check", "outcome" to check.outcome, "detail" to check.detail)
-            when (check.outcome) {
-                CheckOutcome.CLEAN -> notes += "上次异常退出，磁盘检查通过"
-                CheckOutcome.REPAIRED -> notes += "上次异常退出，已修复磁盘元数据：${check.detail.orEmpty()}"
-                CheckOutcome.SKIPPED -> notes += "上次异常退出，${check.detail ?: "未做磁盘检查"}"
-                CheckOutcome.BROKEN -> return@withLock fail(
-                    config.id,
-                    "虚拟磁盘一致性检查失败，已阻止启动以免进一步损坏。",
-                    check.detail,
-                )
-            }
-        }
-
-        // QEMU needs its runtime data (keymaps + pc-bios ROMs) or VNC keystrokes
-        // are dropped and virtio-net cannot initialise.
-        val dataDir = withContext(Dispatchers.IO) { QemuAssets.ensureSharedData(appContext, layout) }
-            ?.absolutePath
-            ?: environment.dataDir(layout)
-        val romPresent = dataDir?.let { File(it, "efi-virtio.rom").isFile } == true
-        if (!romPresent) {
-            notes += "缺少 efi-virtio.rom，本次启动已禁用网卡"
-        }
-        environmentSummary = (environmentSummary ?: "") +
-            "qemuShare=$dataDir romPresent=$romPresent\n"
-
-        // Control channel and file access are profile-independent: check once.
-        val socket = layout.qmpSocket(config.id).also { it.delete() }
-
-        // Serial console (firmware + guest output + 交互式控制台). 只要串口恢复
-        // 开着就挂 unix socket：除了 UEFI Shell 自愈，还供控制台的串口终端读写。
-        // 对 Windows 无副作用（客户机不往串口写）；Linux 用 console=ttyAMA0 即可用。
-        val serialSocketPath = if (config.serialRecovery) {
-            layout.serialSocket(config.id).also { it.delete() }.absolutePath
-        } else {
-            null
-        }
-
-        // Emulated storage is FUSE, which cannot host unix sockets. If the path
-        // is wrong, QEMU exits 1 with a bare "Failed to bind socket: Permission
-        // denied" that looks like an exec-permission problem. Catch it here.
-        val socketProblem = withContext(Dispatchers.IO) { probeUnixSocket(socket) }
-        if (socketProblem != null) {
-            return@withLock fail(
-                config.id,
-                "无法创建 QMP 控制套接字：${socket.absolutePath}",
-                socketProblem,
-            )
-        }
-
-        // Open every file QEMU is about to open. Without this, a permission
-        // problem on emulated storage surfaces as QEMU "exit=1" with a message
-        // that looks like an execution-layer bug.
-        val fileProblem = withContext(Dispatchers.IO) {
-            when {
-                !diskReady.file.isFile ->
-                    "虚拟磁盘不存在：${diskReady.file.absolutePath}"
-                else -> writableProblem(diskReady.file, "虚拟磁盘")
-                    ?: writableProblem(vars, "UEFI 变量存储")
-                    ?: iso?.let { file ->
-                        if (!file.isFile) "ISO 不存在：${file.absolutePath}"
-                        else readableProblem(file, "ISO")
-                    }
-                    ?: readableProblem(File(firmware.codePath), "UEFI 固件")
-            }
-        }
-        if (fileProblem != null) {
-            return@withLock fail(config.id, fileProblem, "路径位于外部存储时，请确认应用仍有存储访问权限。")
-        }
-
-        // TPM 2.0：按虚拟机设置开关（config.enableTpm，默认关）。启用时先起 swtpm、
-        // 拿到控制 socket 再进降级阶梯；swtpm 起不来则整个启动失败，QEMU 绝不启动。
-        var tpmSocketPath: String? = null
-        if (config.enableTpm) {
-            _state.value = VmRuntimeState.Preparing(config.id, "启动 TPM（swtpm）")
-            val session = try {
-                withContext(Dispatchers.IO) { tpmManager.recover(config.id) }
-                withContext(Dispatchers.IO) { tpmManager.start(config.id) }
-            } catch (t: Throwable) {
-                AgentFeed.event("tpm.start_failed", "vm" to config.id, "error" to t.toString())
-                return@withLock fail(
-                    config.id,
-                    "TPM 启动失败：${t.message}",
-                    "swtpm 未就绪，QEMU 未启动；详见 vms/${config.id}/tpm/swtpm.log。",
-                )
-            }
-            synchronized(stateLock) { tpmSession = session }
-            tpmSocketPath = session.socketPath
-            AgentFeed.event("tpm.ready", "vm" to config.id, "socket" to session.socketPath)
-            notes += "TPM 2.0 已启用（swtpm）"
-        }
-
-        // A busy VNC port fails every profile identically, which looks exactly
-        // like "the emulator cannot start". Pick a free one and carry it through
-        // the whole launch so the manifest and UI tell the truth.
-        val effectivePort = withContext(Dispatchers.IO) {
-            pickVncPort(config.vncPort, allInterfaces = config.vncAccess == VncAccess.LAN)
-        }
-        if (effectivePort != config.vncPort) {
-            notes += "VNC 端口 ${config.vncPort} 被占用，本次改用 $effectivePort"
-        }
-
-        // Extract the El Torito EFI boot image and attach it as its own disk:
-        // firmware then boots a plain FAT image instead of having to read the
-        // whole ISO (which some edk2 builds over USB mass storage cannot do).
-        //
-        // This is also the one variable that differs from the build that reached
-        // the firmware prompt, so it is allowed to be dropped at runtime: if an
-        // attempt dies with it attached, the same profile is retried without it.
-        var bootImage = if (config.useBootImage && config.bootFromCd && iso != null) {
-            withContext(Dispatchers.IO) { IsoBootImage.ensure(iso, layout.imagesDir) }
-        } else {
-            null
-        }
+        val notes = plan.notes.toMutableList()
 
         val launchOutcome = QemuLaunchLadder(
             commandBuilder = commandBuilder,
@@ -539,18 +359,18 @@ class VmSession @Inject constructor(
                 config = config,
                 sessionId = sessionId,
                 vmDir = vmDir,
-                binary = binary,
-                firmware = firmware,
-                disk = diskReady,
+                binary = plan.binary,
+                firmware = plan.firmware,
+                disk = plan.disk,
                 iso = iso,
-                dataDir = dataDir,
-                romPresent = romPresent,
-                vncPort = effectivePort,
-                socket = socket,
-                serialSocketPath = serialSocketPath,
-                tpmSocketPath = tpmSocketPath,
+                dataDir = plan.dataDir,
+                romPresent = plan.romPresent,
+                vncPort = plan.vncPort,
+                socket = plan.socket,
+                serialSocketPath = plan.serialSocketPath,
+                tpmSocketPath = plan.tpmSocketPath,
                 enableTpm = config.enableTpm,
-                bootImage = bootImage,
+                bootImage = plan.bootImage,
                 notes = notes,
             ),
             object : QemuLaunchHooks {
@@ -629,7 +449,7 @@ class VmSession @Inject constructor(
                         if (activeVmId == config.id) activeVmId = null
                     }
                     client.close()
-                    socket.delete()
+                    plan.socket.delete()
                 }
 
                 override fun ladderFailed(summary: String, hint: String?, cdTransport: CdTransport) {
@@ -920,274 +740,101 @@ class VmSession @Inject constructor(
         }
     }
 
-    /**
-     * iPhone 11（t8030）的启动路径。
-     *
-     * 与 UEFI 链路共用状态机、QMP、监控和停止逻辑，但不做任何存储置备：
-     * kernelcache / SEP / NVMe 镜像全部由用户导入（见 [AppleAssets]），
-     * App 只做校验、拼参数、拉起进程。
-     */
-    private suspend fun startApple(config: VmConfig, sessionId: String): LaunchOutcome {
-        AgentFeed.attach(layout.agentFeedFile())
-        AgentFeed.event(
-            "session.start",
-            "session" to sessionId,
-            "vm" to config.id,
-            "name" to config.name,
-            "platform" to "APPLE_T8030",
-            "cpu" to config.cpuCores,
-            "memMb" to config.memoryMb,
-            "vncPort" to config.vncPort,
-        )
-        stopRequested = false
-        preflightNote = null
-        bootStage = BootStage.FIRMWARE
-        val vmDir = layout.vmDir(config.id)
-
-        _state.value = VmRuntimeState.Preparing(config.id, "探测 iOS 执行层")
-        val binary = withContext(Dispatchers.IO) { environment.resolveInferno(layout) }
-            ?: return fail(
-                config.id,
-                "没有找到 iOS 执行层（libqemu-inferno-system-aarch64.so）。",
-                "APK 需要包含 Inferno 二进制；请确认安装包完整。",
-            )
-        AgentFeed.event(
-            "probe.apple",
-            "binary" to binary.file.absolutePath,
-            "version" to binary.version,
-            "executable" to binary.executable,
-        )
-
-        _state.value = VmRuntimeState.Preparing(config.id, "检查 iOS 资源")
-        // 旧版导入 / 手工拷进来的 sep_nvram 只有 2 KiB，Inferno 的 at24c-eeprom
-        // 要求精确 64 KiB；启动前先自愈，避免用户被迫重新导入 24 GB 还原包。
-        val repairNote = withContext(Dispatchers.IO) { AppleAssets.repair(layout, config.id) }
-        if (repairNote != null) {
-            preflightNote = repairNote
-            AgentFeed.event("apple.repair", "vm" to config.id, "note" to repairNote)
-        }
-        val assetProblems = withContext(Dispatchers.IO) { AppleAssets.validate(layout, config.id) }
-        if (assetProblems.isNotEmpty()) {
-            return fail(
-                config.id,
-                assetProblems.first(),
-                "在编辑页点「导入 iOS 资源包」，选择包含 nvme.1 / kernelcache 的还原包 zip。",
-            )
-        }
-        val appleDir = AppleAssets.dir(layout, config.id)
-        val rootDisk = AppleAssets.file(layout, config.id, AppleAssets.ROOT_DISK)
-
-        // 恢复模式：extraArgs 里的哨兵翻译成 -initrd / boot-mode / companion USB。
-        // 这是重做 restore 的入口（旧镜像与新版 Inferno 的 chip-id 补丁不兼容时唯一的正路）。
-        val restoreRequested = config.extraArgs.any { it == AppleRestore.FLAG }
-        val restoreRamdisk = File(appleDir, AppleAssets.RESTORE_RAMDISK)
-        if (restoreRequested && !restoreRamdisk.isFile) {
-            return fail(
-                config.id,
-                "恢复模式需要还原 ramdisk（${AppleAssets.RESTORE_RAMDISK}），但没有找到。",
-                "在编辑页重新导入还原包 zip；新版 App 会把还原 ramdisk 一并收进 apple/ 目录。",
-            )
-        }
-        val usbArg = config.extraArgs.firstOrNull { it.startsWith(AppleRestore.USB_PREFIX) }
-        val usb = usbArg?.let { AppleRestore.parseUsb(it) }
-        if (usbArg != null && usb == null) {
-            return fail(
-                config.id,
-                "companion 地址格式不对：$usbArg",
-                "应写成 ${AppleRestore.USB_PREFIX}<IP>:<端口>，例如 ${AppleRestore.USB_PREFIX}127.0.0.1:8030。",
-            )
-        }
-        val passedExtraArgs = config.extraArgs.filterNot {
-            it == AppleRestore.FLAG || it.startsWith(AppleRestore.USB_PREFIX)
-        }
-        if (restoreRequested) {
-            AgentFeed.event(
-                "apple.restore",
-                "vm" to config.id,
-                "ramdisk" to restoreRamdisk.absolutePath,
-                "usb" to "${usb?.first ?: "127.0.0.1"}:${usb?.second ?: 8030}",
-            )
-        }
-        val share = withContext(Dispatchers.IO) { QemuAssets.ensureIosShare(appContext, layout) }
-            ?: return fail(
-                config.id,
-                "缺少 iOS 的显示资源（开机图 / keymaps）。",
-                "assets/qemu-ios 未能解压到应用目录，请清除应用数据后重试。",
-            )
-
-        val effectivePort = withContext(Dispatchers.IO) { pickVncPort(config.vncPort, allInterfaces = false) }
-        val socket = layout.qmpSocket(config.id).also { it.delete() }
-        val socketProblem = withContext(Dispatchers.IO) { probeUnixSocket(socket) }
-        if (socketProblem != null) {
-            return fail(config.id, "无法创建 QMP 控制套接字：${socket.absolutePath}", socketProblem)
-        }
-
-        val runId = UUID.randomUUID().toString().take(8)
-        val logFile = layout.logFile(config.id, runId).also { it.parentFile?.mkdirs() }
-        currentLog = logFile
-
-        val argv = appleCommandBuilder.build(
-            AppleLaunchRequest(
-                executable = binary.file.absolutePath,
-                assetDir = AppleAssets.dir(layout, config.id).absolutePath,
-                cpuCores = config.cpuCores,
-                memoryMb = config.memoryMb,
-                vncPort = effectivePort,
-                qmpSocketPath = socket.absolutePath,
-                dataDir = share.absolutePath,
-                vmName = config.name,
-                restoreRamdisk = if (restoreRequested) restoreRamdisk.absolutePath else null,
-                bootMode = if (restoreRequested) "enter_recovery" else null,
-                usbConnType = if (restoreRequested) "ipv4" else null,
-                usbConnAddr = if (restoreRequested) (usb?.first ?: "127.0.0.1") else null,
-                usbConnPort = if (restoreRequested) (usb?.second ?: 8030) else null,
-                extraArgs = passedExtraArgs,
-            ),
-        )
-        val manifest = RunManifest(
-            runId = runId,
-            vmId = config.id,
-            vmName = config.name,
-            appVersion = appVersion(),
-            startedAtEpochMs = System.currentTimeMillis(),
-            executablePath = binary.file.absolutePath,
-            executableVersion = binary.version,
-            argv = argv,
-            diskPath = rootDisk.absolutePath,
-            diskFormat = "raw",
-            vncPort = effectivePort,
-            vncBindAddress = "127.0.0.1",
-            qmpSocketPath = socket.absolutePath,
-            logPath = logFile.absolutePath,
-            profile = "APPLE_T8030",
-            attempt = 1,
-            sessionId = sessionId,
-        )
-        currentManifest = manifest
-        manifests.write(manifest)
-        AgentFeed.event(
-            "attempt.start",
-            "session" to sessionId,
-            "run" to runId,
-            "platform" to "APPLE_T8030",
-            "argv" to argv.joinToString(" "),
-        )
-
-        _state.value = VmRuntimeState.Preparing(config.id, "启动 iOS 虚拟机")
-        val launched = try {
-            ProcessBuilder(argv)
-                .directory(vmDir)
-                .redirectErrorStream(true)
-                .redirectOutput(logFile)
-                .apply {
-                    environment().putAll(environment.childEnvironment(layout))
-                    // 显示管线默认按安装目录找开机图；APK 里没有那个路径，
-                    // 用环境变量指向解压出来的 assets（见 QEMU 的 PVM_BOOTSPLASH 补丁）。
-                    environment()["PVM_BOOTSPLASH"] =
-                        File(share, QemuAssets.IOS_SPLASH).absolutePath
+    /** iPhone 11（t8030）启动入口：专用流程已拆到 [AppleLaunchRunner]，这里只接线状态与监控。 */
+    private suspend fun startApple(config: VmConfig, sessionId: String): LaunchOutcome =
+        AppleLaunchRunner(
+            appContext = appContext,
+            layout = layout,
+            environment = environment,
+            manifests = manifests,
+            commandBuilder = appleCommandBuilder,
+            hooks = object : AppleLaunchRunner.Hooks {
+                override fun beginLaunch() {
+                    stopRequested = false
+                    preflightNote = null
+                    bootStage = BootStage.FIRMWARE
                 }
-                .start()
-        } catch (t: Throwable) {
-            manifests.write(
-                manifest.copy(
-                    finishedAtEpochMs = System.currentTimeMillis(),
-                    outcome = RunManifest.Outcome.LAUNCH_FAILED,
-                    failureHint = t.message,
-                ),
-            )
-            return fail(config.id, "无法启动 iOS 执行层：${t.message}", t.message)
-        }
-        synchronized(stateLock) {
-            qemuProcess = launched
-            activeVmId = config.id
-        }
 
-        val client = QmpClient(socket.absolutePath)
-        val confirmed = withContext(Dispatchers.IO) {
-            client.connect(totalWaitMs = 20_000) { launched.isAlive }
-        }
-        val qmpConfirmedAt = if (confirmed) System.currentTimeMillis() else null
-        var healthy = confirmed && launched.isAlive
-        if (healthy) {
-            // t8030 的机器初始化（SEP、AIC、NVMe 控制器）比 virt 慢得多，
-            // 握手成功后再等一段时间，避免把「正在初始化」误判成「已启动」。
-            healthy = withContext(Dispatchers.IO) {
-                !launched.waitFor(15_000, TimeUnit.MILLISECONDS) && launched.isAlive
-            }
-        }
-        AgentFeed.event(
-            "attempt.qmp",
-            "run" to runId,
-            "confirmed" to confirmed,
-            "alive" to launched.isAlive,
-            "healthy" to healthy,
-        )
-        if (!healthy) {
-            val code = exitCodeOf(launched)
-            runCatching { launched.destroyForcibly() }
-            client.close()
-            socket.delete()
-            synchronized(stateLock) {
-                qemuProcess = null
-                activeVmId = null
-            }
-            val logText = LogTail.read(logFile, maxBytes = 32 * 1024, maxLines = 400)
-            // iOS 的失败很少是 QEMU 自己报错：内核 panic 在串口上，QEMU 以 0 退出。
-            // 优先把 panic 那一行拿出来，否则用户只会看到 exit=0。
-            val panic = applePanicHint(logText)
-            val detail = panic ?: firstErrorLine(logText)
-            manifests.write(
-                manifest.copy(
-                    finishedAtEpochMs = System.currentTimeMillis(),
-                    exitCode = code,
-                    outcome = RunManifest.Outcome.LAUNCH_FAILED,
-                    failureHint = detail,
-                    logExcerpt = detail,
-                    qmpConfirmedAtEpochMs = qmpConfirmedAt,
-                ),
-            )
-            return fail(
-                config.id,
-                "iOS 执行层启动后退出（exit=$code）。" + (panic?.let { "\n$it" } ?: ""),
-                panic ?: detail ?: "查看运行日志；t8030 机型初始化需要 10–30 秒。",
-            )
-        }
+                override fun preparing(label: String) {
+                    _state.value = VmRuntimeState.Preparing(config.id, label)
+                }
 
-        qmp = client
-        val runningAt = System.currentTimeMillis()
-        val runningManifest = manifest.copy(
-            outcome = RunManifest.Outcome.RUNNING,
-            qmpConfirmedAtEpochMs = qmpConfirmedAt,
-            runningAtEpochMs = runningAt,
-        )
-        manifests.write(runningManifest)
-        _state.value = VmRuntimeState.Running(
-            vmId = config.id,
-            pid = pidOf(launched),
-            startedAtEpochMs = runningAt,
-            vncPort = effectivePort,
-            logPath = logFile.absolutePath,
-        )
-        AgentFeed.event(
-            "attempt.running",
-            "run" to runId,
-            "platform" to "APPLE_T8030",
-            "pid" to pidOf(launched),
-            "vncPort" to effectivePort,
-            "log" to logFile.absolutePath,
-        )
-        monitorJob = scope.launch { awaitExit(launched, runningManifest, logFile) }
-        startHealthWatch(launched)
-        startMetricsWatch(launched, client)
-        watchdog.start(launched, client, effectivePort, config.id, runId, pidOf(launched))
-        startPerformanceScheduler(launched, client)
-        return LaunchOutcome.Started(
-            LaunchProfile.STANDARD,
-            emptyList(),
-            effectivePort,
-            profileChanged = false,
-        )
-    }
+                override fun setPreflightNote(note: String) {
+                    preflightNote = note
+                }
+
+                override fun setCurrentRun(logFile: File, manifest: RunManifest) {
+                    currentLog = logFile
+                    currentManifest = manifest
+                }
+
+                override fun processStarted(process: Process) {
+                    synchronized(stateLock) {
+                        qemuProcess = process
+                        activeVmId = config.id
+                    }
+                }
+
+                override fun processCleared(process: Process) {
+                    synchronized(stateLock) {
+                        if (qemuProcess === process) qemuProcess = null
+                        if (activeVmId == config.id) activeVmId = null
+                    }
+                }
+
+                override fun succeeded(
+                    process: Process,
+                    client: QmpClient,
+                    manifest: RunManifest,
+                    logFile: File,
+                    port: Int,
+                ) {
+                    qmp = client
+                    val runningAt = manifest.runningAtEpochMs ?: System.currentTimeMillis()
+                    _state.value = VmRuntimeState.Running(
+                        vmId = config.id,
+                        pid = pidOf(process),
+                        startedAtEpochMs = runningAt,
+                        vncPort = port,
+                        logPath = logFile.absolutePath,
+                    )
+                    AgentFeed.event(
+                        "attempt.running",
+                        "run" to manifest.runId,
+                        "platform" to "APPLE_T8030",
+                        "pid" to pidOf(process),
+                        "vncPort" to port,
+                        "log" to logFile.absolutePath,
+                    )
+                    monitorJob = scope.launch { awaitExit(process, manifest, logFile) }
+                    startHealthWatch(process)
+                    startMetricsWatch(process, client)
+                    watchdog.start(process, client, port, config.id, manifest.runId, pidOf(process))
+                    startPerformanceScheduler(process, client)
+                }
+
+                override fun failed(vmId: String, message: String, hint: String?): LaunchOutcome =
+                    this@VmSession.fail(vmId, message, hint)
+
+                override fun appVersion(): String = this@VmSession.appVersion()
+
+                override fun pidOf(process: Process): Int = this@VmSession.pidOf(process)
+
+                override fun exitCodeOf(process: Process): Int = this@VmSession.exitCodeOf(process)
+
+                override fun firstErrorLine(log: String): String? =
+                    this@VmSession.firstErrorLine(log)
+
+                override fun applePanicHint(log: String): String? =
+                    this@VmSession.applePanicHint(log)
+
+                override fun probeUnixSocket(path: File): String? =
+                    LaunchChecks.probeUnixSocket(path)
+
+                override fun pickVncPort(preferred: Int, allInterfaces: Boolean): Int =
+                    LaunchChecks.pickVncPort(preferred, allInterfaces)
+            },
+        ).start(config, sessionId)
 
     private suspend fun awaitExit(process: Process, manifest: RunManifest, logFile: File) {
         val code = withContext(Dispatchers.IO) { process.waitFor() }
@@ -1259,20 +906,6 @@ class VmSession @Inject constructor(
         }
     }
 
-    private fun readableProblem(file: File, label: String): String? = try {
-        java.io.FileInputStream(file).use { it.read() }
-        null
-    } catch (t: Throwable) {
-        "$label 不可读：${file.absolutePath}（${t.javaClass.simpleName}: ${t.message}）"
-    }
-
-    private fun writableProblem(file: File, label: String): String? = try {
-        java.io.RandomAccessFile(file, "rw").use { }
-        null
-    } catch (t: Throwable) {
-        "$label 不可写：${file.absolutePath}（${t.javaClass.simpleName}: ${t.message}）"
-    }
-
     /**
      * First line QEMU actually complained about.
      *
@@ -1328,63 +961,6 @@ class VmSession @Inject constructor(
         first("Boot task failed")?.let { return it.take(300) }
         first("Missing emulator branding")?.let { return it.take(300) }
         return null
-    }
-
-    /**
-     * Probes whether [preferred] can be bound, then scans 5900-5999. A busy port
-     * would fail *every* profile identically, which is indistinguishable from
-     * "the emulator cannot start" — and the user has no way to know why.
-     */
-    private fun pickVncPort(preferred: Int, allInterfaces: Boolean): Int {
-        val isFree: (Int) -> Boolean = { port ->
-            try {
-                val address = if (allInterfaces) null else java.net.InetAddress.getLoopbackAddress()
-                java.net.ServerSocket(port, 1, address).close()
-                true
-            } catch (t: Throwable) {
-                false
-            }
-        }
-        return VncPortAllocator.pick(preferred, isFree)
-    }
-
-    /** @return null when a unix socket can be bound at [path], else the reason. */
-    private fun probeUnixSocket(path: File): String? {
-        var socket: android.net.LocalSocket? = null
-        return try {
-            path.parentFile?.mkdirs()
-            path.delete()
-            socket = android.net.LocalSocket().apply {
-                // bind() is what creates the socket inode; on FUSE this is the
-                // call that fails with EACCES. Listening is not required to prove
-                // the path is usable, and LocalSocket has no public listen().
-                bind(
-                    android.net.LocalSocketAddress(
-                        path.absolutePath,
-                        android.net.LocalSocketAddress.Namespace.FILESYSTEM,
-                    ),
-                )
-            }
-            null
-        } catch (t: Throwable) {
-            "${t.javaClass.simpleName}: ${t.message}（该路径所在文件系统不支持 Unix socket）"
-        } finally {
-            runCatching { socket?.close() }
-            path.delete()
-        }
-    }
-
-    /**
-     * The last run's manifest is the only durable evidence of how it ended.
-     * RUNNING/STARTING means the process vanished without [awaitExit] running
-     * (app killed, device rebooted); EXITED_ERROR means QEMU died on its own.
-     */
-    private fun lastRunWasUnclean(vmId: String): Boolean = when (manifests.latest(vmId)?.outcome) {
-        RunManifest.Outcome.STARTING,
-        RunManifest.Outcome.RUNNING,
-        RunManifest.Outcome.EXITED_ERROR,
-        -> true
-        else -> false
     }
 
     private fun fail(vmId: String, message: String, hint: String? = null): LaunchOutcome {
