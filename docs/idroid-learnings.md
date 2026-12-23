@@ -15,7 +15,7 @@ GPL-3.0，PocketVM 为 MIT——**只借思想，不借代码**，以下实现�
 | 7 | 诊断做成用户产品 | `diagnostics/DiagnosticsProduct.kt`（死亡四分类、里程碑时间线、失败上屏文案、诊断包预览过滤磁盘/密钥） | 纯逻辑+单测，UI 接入待真机验收 |
 | 8 | 输入优先与帧路径测量 | `runtime/vnc/InputDiscipline.kt`（按键跟踪释放、指针合并限频、日志速率预算、帧拷贝计数）；RfbClient 关闭前释放全部已按键 | 代码+单测，真机帧率未验 |
 | 9 | Guest 桥接契约 | `docs/guest-bridge-contract.md`（默认关、手动同意、不覆盖 guest 选择、确认落地才消费源）。核心链路真机验收前不开工实现 | 文档 |
-| 10 | 社区运营纪律 | `KNOWN-ISSUES.md` 随版滚动、issue 模板两态（needs-device-evidence / needs-clarification）、`runtime/UpdateCheck.kt`（重定向+ETag 避 API 限流、来源校验） | 文档+纯逻辑单测，更新检查 UI 未接 |
+| 10 | 社区运营纪律 | `KNOWN-ISSUES.md` 随版滚动、issue 模板两态（needs-device-evidence / needs-clarification）、`runtime/UpdateCheck.kt`（重定向+ETag 避 API 限流、来源校验） | 文档+纯逻辑单测；`runtime/UpdateChecker.kt` 网络层（手动重定向校验 + ETag/304）与关于页「检查更新」手动入口已接，真机网络未验 |
 
 ## 第 5 条审计表（0.11.3 现状核对）
 

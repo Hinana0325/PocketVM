@@ -3,21 +3,44 @@ package dev.pocketvm.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import dev.pocketvm.BuildConfig
+import dev.pocketvm.runtime.UpdateChecker
 import dev.pocketvm.ui.theme.PocketTokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AboutScreen(
     state: UiState,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember(context) { context.getSharedPreferences("pocketvm_update", android.content.Context.MODE_PRIVATE) }
+    var checking by remember { mutableStateOf(false) }
+    var updateMessage by remember { mutableStateOf<String?>(null) }
+    var updateTag by remember { mutableStateOf<String?>(null) }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(PocketTokens.Spacing.pageHorizontal),
@@ -34,7 +57,50 @@ fun AboutScreen(
                 KeyValueRow("版本号", BuildConfig.VERSION_NAME)
                 KeyValueRow("运行模式", "TCG 软件模拟 · 单虚拟机")
                 KeyValueRow("固件", "edk2 (AAVMF) pflash 64 MiB")
-                KeyValueRow("图形", "VNC 服务（外部 RFB 客户端连接）")
+                KeyValueRow("图形", "VNC 服务（内置「画面」Tab，也支持外部客户端）")
+            }
+        }
+        item {
+            SectionCard(title = "检查更新", subtitle = "通过 GitHub releases/latest 手动检查") {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
+                    ) {
+                        Button(
+                            enabled = !checking,
+                            onClick = {
+                                checking = true
+                                updateMessage = null
+                                updateTag = null
+                                scope.launch {
+                                    val etag = prefs.getString("etag", null)
+                                    val result = withContext(Dispatchers.IO) {
+                                        UpdateChecker.fetch(BuildConfig.VERSION_NAME, etag)
+                                    }
+                                    if (result.etag != null && result.etag != etag) {
+                                        prefs.edit().putString("etag", result.etag).apply()
+                                    }
+                                    updateMessage = result.message ?: "已是最新版本"
+                                    updateTag = result.latestTag?.takeIf { result.notify }
+                                    checking = false
+                                }
+                            },
+                        ) { Text(if (checking) "检查中…" else "检查更新") }
+                        Text(
+                            updateMessage ?: "当前 v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    updateTag?.let { tag ->
+                        TextButton(onClick = {
+                            runCatching {
+                                uriHandler.openUri("https://github.com/Hinana0325/PocketVM/releases/tag/$tag")
+                            }
+                        }) { Text("打开发布页 $tag") }
+                    }
+                }
             }
         }
         item {
@@ -51,7 +117,7 @@ fun AboutScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        "3. 启动后用任意 VNC 客户端连接提示的地址与端口，即可看到安装界面。",
+                        "3. 启动后在控制台「画面」Tab 直接操作（也支持外部 VNC 客户端连接提示的地址与端口）。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

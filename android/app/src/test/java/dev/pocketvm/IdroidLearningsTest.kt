@@ -15,6 +15,7 @@ import dev.pocketvm.runtime.PressureVm
 import dev.pocketvm.runtime.QemuCommandBuilder
 import dev.pocketvm.runtime.SessionGeneration
 import dev.pocketvm.runtime.UpdateCheck
+import dev.pocketvm.runtime.UpdateChecker
 import dev.pocketvm.runtime.vnc.FrameCopyCounter
 import dev.pocketvm.runtime.vnc.KeyStateTracker
 import dev.pocketvm.runtime.vnc.LogRateBudget
@@ -313,4 +314,48 @@ class IdroidLearningsTest {
             UpdateCheck.apkUrl("v0.11.4", perf = true),
         )
     }
+    @Test
+    fun `update checker interprets redirects and not-modified`() {
+        val etag = UpdateChecker.parseEtag(mapOf("ETag" to listOf("\"abc123\"")))
+        assertEquals("\"abc123\"", etag)
+        assertNull(UpdateChecker.parseEtag(emptyMap()))
+
+        val newer = UpdateChecker.interpret(
+            status = 302,
+            location = "https://github.com/Hinana0325/PocketVM/releases/tag/v0.12.0",
+            currentVersion = "0.11.4-qemu11.1.2-edk2026.08",
+            etag = etag,
+        )
+        assertTrue(newer.notify)
+        assertEquals("v0.12.0", newer.latestTag)
+        assertTrue(newer.message!!.contains("发现新版本 v0.12.0"))
+
+        val same = UpdateChecker.interpret(
+            status = 302,
+            location = "https://github.com/Hinana0325/PocketVM/releases/tag/v0.11.4",
+            currentVersion = "0.11.4",
+            etag = etag,
+        )
+        assertFalse(same.notify)
+        assertEquals("已是最新版本", same.message)
+
+        val notModified = UpdateChecker.interpret(304, null, "0.11.4", etag)
+        assertFalse(notModified.notify)
+        assertEquals("已是最新版本", notModified.message)
+
+        val badHost = UpdateChecker.interpret(
+            status = 302,
+            location = "https://evil.example/Hinana0325/PocketVM/releases/tag/v9.9.9",
+            currentVersion = "0.11.4",
+            etag = null,
+        )
+        assertFalse(badHost.notify)
+        assertNull(badHost.latestTag)
+        assertTrue(badHost.message!!.contains("不合法"))
+
+        val httpError = UpdateChecker.interpret(500, null, "0.11.4", null)
+        assertFalse(httpError.notify)
+        assertTrue(httpError.message!!.contains("HTTP 500"))
+    }
+
 }
