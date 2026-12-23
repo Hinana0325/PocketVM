@@ -1,4 +1,6 @@
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.jar.Attributes
 import java.util.jar.JarOutputStream
@@ -145,7 +147,60 @@ val verifyQemuPacPatch by tasks.registering {
     }
 }
 
-tasks.named("preBuild") { dependsOn(verifyQemuPacPatch) }
+// 依赖库也要满足 16 KB 页：Android 15+ 的 16 KB 页设备上，linker64 要求每个 PT_LOAD
+// 的 p_align >= 0x4000 且 p_offset ≡ p_vaddr (mod 0x4000)，否则拒绝加载；Android 17
+// 装机还会弹「此应用不符合 16 KB 对齐要求」并逐个列出未对齐的库。
+// 执行层本体链的时候带了 -Wl,-z,max-page-size=16384，但 glib 之外的依赖（Alpine 链
+// 拿来的 gmp/nettle/lzfse/libpng/libtasn1）没有，靠 scripts/elf-page-align.py 重排。
+val verifyElfPageAlign by tasks.registering {
+    val libDir = layout.projectDirectory.dir("src/main/jniLibs/arm64-v8a")
+    val page = 0x4000L
+    inputs.dir(libDir)
+    doLast {
+        val problems = mutableListOf<String>()
+        libDir.asFile.listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(".so") }
+            .sortedBy { it.name }
+            .forEach { lib ->
+                val bytes = lib.readBytes()
+                val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                fun u16(o: Int) = buf.getShort(o).toInt() and 0xffff
+                fun u32(o: Int) = buf.getInt(o).toLong() and 0xffffffffL
+                fun u64(o: Int) = buf.getLong(o)
+                if (bytes.size < 64 || u32(0) != 0x464c457fL || bytes[4].toInt() != 2) {
+                    problems += "${lib.name}: 不是 ELF64 文件"
+                    return@forEach
+                }
+                val phoff = u64(32)
+                val phentsize = u16(54)
+                val phnum = u16(56)
+                for (i in 0 until phnum) {
+                    val base = (phoff + i.toLong() * phentsize).toInt()
+                    if (u32(base) != 1L) continue // PT_LOAD
+                    val offset = u64(base + 8)
+                    val vaddr = u64(base + 16)
+                    val align = u64(base + 48)
+                    if (align < page || (vaddr - offset) % page != 0L) {
+                        problems +=
+                            "${lib.name}: LOAD[$i] p_align=0x${align.toString(16)} " +
+                            "p_offset=0x${offset.toString(16)} p_vaddr=0x${vaddr.toString(16)}"
+                    }
+                }
+            }
+        if (problems.isNotEmpty()) {
+            throw GradleException(
+                "以下依赖库不满足 16 KB 页对齐（16 KB 页设备上会被 linker64 拒绝）：\n" +
+                    problems.joinToString("\n") { "  $it" } + "\n" +
+                    "修：python scripts/elf-page-align.py --fix android/app/src/main/jniLibs/arm64-v8a",
+            )
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(verifyQemuPacPatch)
+    dependsOn(verifyElfPageAlign)
+}
 
 dependencies {
     implementation(libs.androidx.core.ktx)

@@ -664,6 +664,24 @@ private class VncSession(port: Int, password: String?) {
 
     private var bitmap: Bitmap? = null
 
+    /**
+     * RFB 事件必须离开主线程再写。Android 的 StrictMode 会把主线程 socket 写变成
+     * [android.os.NetworkOnMainThreadException]：2026-12-23 真机实测，在「画面」里
+     * 点一下（Compose 的 pointerInput 跑在 Main）就 FATAL 闪退。
+     * 单线程执行器还顺带保证指针/按键事件按调用顺序串行写出。
+     */
+    private val eventWriter = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "pocketvm-vnc-$port-events").apply { isDaemon = true }
+    }
+
+    private fun postEvent(block: () -> Unit) {
+        try {
+            eventWriter.execute { runCatching(block) }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // 会话已关闭，丢弃即可。
+        }
+    }
+
     private val client = RfbClient(
         port = port,
         password = password,
@@ -720,16 +738,20 @@ private class VncSession(port: Int, password: String?) {
 
     fun start() = client.connect()
 
-    fun close() = client.close()
+    /** 关连接放在事件线程上：close 内部先补发按键抬起，不能在主线程写 socket。 */
+    fun close() {
+        postEvent { client.close() }
+        eventWriter.shutdown()
+    }
 
     fun sendPointer(buttonMask: Int, x: Int, y: Int) =
-        client.sendPointer(buttonMask, x, y)
+        postEvent { client.sendPointer(buttonMask, x, y) }
 
-    fun sendKeyTap(keysyms: List<Int>) = client.sendKeyTap(keysyms)
+    fun sendKeyTap(keysyms: List<Int>) = postEvent { client.sendKeyTap(keysyms) }
 
-    fun sendText(text: String) = client.sendText(text)
+    fun sendText(text: String) = postEvent { client.sendText(text) }
 
-    fun sendWheel(steps: Int, x: Int, y: Int) = client.sendWheel(steps, x, y)
+    fun sendWheel(steps: Int, x: Int, y: Int) = postEvent { client.sendWheel(steps, x, y) }
 
-    fun sendClientCutText(text: String) = client.sendClientCutText(text)
+    fun sendClientCutText(text: String) = postEvent { client.sendClientCutText(text) }
 }

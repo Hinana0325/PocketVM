@@ -59,6 +59,26 @@
 确实进了 `Please select boot device:` 菜单（USB HARDDRIVE / NVMe / Firmware Setup /
 Internal Shell / PXEv4），所以这条处置是真有效的，不是安慰文案。
 
+## 点「画面」立刻闪退（NetworkOnMainThreadException）
+
+现象：虚拟机跑起来后切到控制台「画面」，**第一下触摸 App 直接消失**，没有对话框、
+没有「应用无响应」，最近任务里也没了。
+
+原因：Compose 的 `pointerInput` 跑在主线程，触摸要被翻译成 VNC 指针事件、直接写 RFB
+socket。Android 的 StrictMode 把主线程 socket 写变成 `android.os.NetworkOnMainThreadException`。
+崩溃栈是 `RfbClient.writeQuietly` ← `RfbClient.sendPointer` ← `VncSession.sendPointer`
+← `VncConsoleTab` 的手势分发。`adb logcat -b crash` 里能直接看到
+`FATAL EXCEPTION: main` 与 `Process: dev.pocketvm.debug`。
+
+> 2026-12-23 真机实测暴露（小米 14 Pro / Android 17）。0.11.5 的「画面」手势/键盘面板
+> 此前从未真机验证过，所以这个必现崩溃一直没被发现——不是 16 KB 对齐引起的，两件事
+> 只是同一轮验证里一起撞上。
+
+已修：`VncSession` 把**所有**事件发送（指针 / 按键 / 滚轮 / 文本 / 剪贴板 / `close()`）
+投到单线程执行器 `pocketvm-vnc-<port>-events`，UI 线程只入队；`close()` 也在该线程上
+先补发按键抬起再关连接，避免主线程写 socket。排查这一类「一碰就没了」先看 crash buffer，
+不要按 SIGILL/SIGSEGV 的老经验去翻 tombstone。
+
 ## exit=137：宿主把 QEMU 杀了（归因专章）
 
 137 是 `128 + SIGKILL`，**QEMU 自己不会留下任何错误行**——它没机会写。所以从
