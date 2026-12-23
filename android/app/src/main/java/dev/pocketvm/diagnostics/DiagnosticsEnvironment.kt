@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import android.os.PowerManager
+import dev.pocketvm.runtime.AppExitRecord
 import dev.pocketvm.runtime.BatteryOptimization
 import dev.pocketvm.runtime.ChildProcessLimit
 import dev.pocketvm.runtime.CpuTopology
@@ -63,6 +64,8 @@ data class EnvironmentFacts(
     val childProcessLimit: String = "unknown",
     /** 默认网络的现场：传输类型、IPv4、默认网关、DNS、私有 DNS、VPN。 */
     val network: NetworkFacts? = null,
+    /** 本进程上次异常退出（Android 17 内存上限 / LMK / 崩溃）的系统记录；none/unknown。 */
+    val lastAppExit: String = "unknown",
     /** 执行层一行摘要（版本 + 路径），由调用方给，缺省时写明「未采集」。 */
     val executorLine: String? = null,
     /** AVF 能力一行摘要，同上。 */
@@ -120,6 +123,8 @@ data class EnvironmentFacts(
         })
         // 采集覆盖范围也要如实写：没采的东西不能让人以为「包里没有就是没问题」。
         appendLine("logcat=未采集（App 无 READ_LOGS 权限；以 AgentFeed 与运行日志为准）")
+        // App 自己被杀（Android 17 内存上限 / LMK / 崩溃）只有系统记着，必须随包带走。
+        appendLine("lastAppExit=$lastAppExit")
         appendLine("# 执行层 / 平台")
         appendLine("executor=${executorLine ?: "未采集（调用方未提供）"}")
         appendLine("avf=${avfLine ?: "未采集（调用方未提供）"}")
@@ -190,6 +195,7 @@ object DiagnosticsEnvironment {
                 ChildProcessLimit.summary(ChildProcessLimit.readFacts(app))
             }.getOrDefault("unknown"),
             network = runCatching { NetworkInfo.snapshot(app) }.getOrNull(),
+            lastAppExit = runCatching { AppExitRecord.summaryLine(app) }.getOrDefault("unknown"),
             executorLine = executorLine,
             avfLine = avfLine,
         )

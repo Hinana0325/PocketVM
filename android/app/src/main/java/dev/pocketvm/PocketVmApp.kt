@@ -7,6 +7,7 @@ import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
 import dev.pocketvm.debug.DebugServerManager
 import dev.pocketvm.diagnostics.AgentFeed
+import dev.pocketvm.runtime.AppExitRecord
 import dev.pocketvm.runtime.DeviceInfo
 import dev.pocketvm.runtime.avf.AvfReflect
 import dev.pocketvm.storage.VmStorageLayout
@@ -67,6 +68,10 @@ class PocketVmApp : Application(), Configuration.Provider {
             "nativeLibDir" to applicationInfo.nativeLibraryDir,
             "root" to layout.root.absolutePath,
         )
+        // 上次是不是被系统杀掉的（Android 17 的 App 内存上限 / LMK / 崩溃）：
+        // 系统替我们留了记录，App 自己被杀时没人能写日志，只能开机后回读。
+        // 只写 AgentFeed，不弹窗、不阻断启动。
+        AppExitRecord.reportToFeed(this)
         // 调试接口（docs/debug-api.md）：跟随 debug_prefs 开关启停；默认关，
         // App 行为与以前完全一致（不占端口）。
         debugServer.start()

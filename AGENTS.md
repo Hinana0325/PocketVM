@@ -76,7 +76,7 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 ```
 
 - `scripts/verify.sh` 是**提交前唯一需要手工跑的自检**：检查执行层架构、跑单元测试、检查 APK 的 `extractNativeLibs=true`。bash-only，SDK 位置先看 `ANDROID_HOME`、再退到 `android/local.properties` 的 `sdk.dir`；没有 `file(1)` 时直接读 ELF 头（e_machine=0xb7）判断架构，所以在 Git Bash 里也能跑，别在 PowerShell 里跑。
-  - **Windows 本机已支持直接跑 JVM 单测**：此前因系统环境变量 PATH 中第三方工具遗留的未闭合双引号破坏命令行解析（报 `ClassNotFoundException: <路径片段>`），现已在 `gradlew.bat` 加入 PATH 双引号自动净化，并在 `build.gradle.kts` 中配置了防御性 Pathing Jar 机制。Windows 下直接跑 `.\gradlew.bat :app:testDebugUnitTest` 即可运行全部纯 JVM 单元测试（当前 58 套件 / 511 用例，6 个按 `assumeTrue` 跳过；无需退回 CI）。
+  - **Windows 本机已支持直接跑 JVM 单测**：此前因系统环境变量 PATH 中第三方工具遗留的未闭合双引号破坏命令行解析（报 `ClassNotFoundException: <路径片段>`），现已在 `gradlew.bat` 加入 PATH 双引号自动净化，并在 `build.gradle.kts` 中配置了防御性 Pathing Jar 机制。Windows 下直接跑 `.\gradlew.bat :app:testDebugUnitTest` 即可运行全部纯 JVM 单元测试（当前 59 套件 / 516 用例，6 个按 `assumeTrue` 跳过；无需退回 CI）。
 - 需要 JDK 17+ 与 Android SDK 37；Windows 下用 `gradlew.bat`。
 - 有 GitHub Actions CI（`.github/workflows/ci.yml`，在 JDK 17 + Android SDK 37 上跑单元测试）；没有 pre-commit 配置。
 
@@ -99,7 +99,7 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
   - 前台服务：`specialUse` + `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` 已是正确类型；通知是标准 `NotificationCompat`（无自定义 RemoteViews），不受 RemoteViews 内存上限影响。
   - 16KB 页：执行层已按 0x4000 对齐，探针在 16KB 设备上跳过；Android 17 没有新增的 16KB 要求。
   - 不适用：SMS OTP、蓝牙 RFCOMM、CP2 联系人、ContentCapture、后台音频——均未使用。
-- **待真机验证的最大风险：App 内存上限**。Android 17 对所有 App 按设备内存设上限；QEMU 子进程（与 App 同 UID）占几个 GB 客户机内存，可能触发上限导致 App 被杀（`ApplicationExitInfo` 里 `REASON_OTHER` + `MemoryLimiter:AnonSwap`）。与 cgroup 冻结（H4）是两回事：冻结是暂停后自愈，内存上限是直接杀掉。先在 Android 17 真机上跑满内存的 VM 验证，`adb shell am memory-limiter status` 可查。
+- **待真机验证的最大风险：App 内存上限**。Android 17 对所有 App 按设备内存设上限；QEMU 子进程（与 App 同 UID）占几个 GB 客户机内存，可能触发上限导致 App 被杀（`ApplicationExitInfo` 里 `REASON_OTHER` + `MemoryLimiter:AnonSwap`）。与 cgroup 冻结（H4）是两回事：冻结是暂停后自愈，内存上限是直接杀掉。先在 Android 17 真机上跑满内存的 VM 验证，`adb shell am memory-limiter status` 可查。**（main 未发版起）这条已有自证**：`runtime/AppExitRecord.kt` 在每次启动时回读 `ActivityManager.getHistoricalProcessExitReasons`（API 30，与 minSdk 对齐），把「上次被 MemoryLimiter / LMK / 崩溃结束」连同 RSS 写进 AgentFeed 的 `app.exit_prev` 与 `device.txt` 的 `lastAppExit=`；App 被杀时进程内没有任何东西能写日志，这是唯一可靠来源，不要再靠用户口述「闪退」。
 
 ## 数据层（P2，2026-11-12，未验证）
 
@@ -180,7 +180,7 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 
 - **图标只用 `material-icons-core`**：扩展图标在 `ui/icons/PocketVmIcons.kt`（15 个 `ImageVector`）。不要再引 `material-icons-extended`：Debug APK 实测会多约 30 MB，且 dex 编译变慢。
 - **控制台高频状态**：日志/串口走 `VmViewModel.consoleLog: StateFlow<ConsoleLogState>`，性能采样走 `VmViewModel.metricsByVm: StateFlow<Map<String, VmMetrics?>>`，都不要塞回 `UiState`；`tickLog` 只在 `consoleActive` 时读日志/串口。列表/详情/控制台按需收集 metrics，根界面不再因 1Hz 采样重组。
-- 本机 `.\gradlew.bat :app:testDebugUnitTest` 可直接跑全部纯 JVM 单测（当前 58 套件 / 511 用例，6 个依赖宿主机 `qemu-img`/`qemu-io` 的用例按 `assumeTrue` 跳过）；Windows 32K 命令行限制由 `gradlew.bat` 的 PATH 净化 + `Test` 任务的 Manifest Pathing Jar 解决。
+- 本机 `.\gradlew.bat :app:testDebugUnitTest` 可直接跑全部纯 JVM 单测（当前 59 套件 / 516 用例，6 个依赖宿主机 `qemu-img`/`qemu-io` 的用例按 `assumeTrue` 跳过）；Windows 32K 命令行限制由 `gradlew.bat` 的 PATH 净化 + `Test` 任务的 Manifest Pathing Jar 解决。
 
 ## 仓库状态与发布
 

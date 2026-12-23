@@ -73,6 +73,24 @@
 **「跑着跑着画面卡住、VNC 连不上、过一会儿又好了」** 不是 137，是 cgroup 冻结（H4），
 见本文末的冻结专章——那种情况下 QEMU 一个线程都没退出。
 
+### App 自己被系统杀掉（不是 VM 退出，用户口述「闪退」）
+
+QEMU 被杀还有 exit=137 与上面的旁证；**App 进程被杀时进程里没有任何东西能写日志**，
+所以只能靠系统记录。从 main（未发版）起每次启动会回读
+`ActivityManager.getHistoricalProcessExitReasons`（API 30），判定归类后写：
+
+- AgentFeed 的 `app.exit_prev` 事件（`signal` / `reason` / `rssMb` / `desc` / `hint`）；
+- `device.txt` 的 `lastAppExit=`（没有异常记录写 `none`，读不到写 `unknown`）。
+
+归类口径：描述里含 `MemoryLimiter` / `AnonSwap` → **App 内存上限**（Android 17 按设备内存
+给每个 App 设上限，QEMU 子进程与 App 同 UID，最容易撞）；`REASON_LOW_MEMORY` → LMK；
+`REASON_EXCESSIVE_RESOURCE_USAGE` → 也归内存上限；`REASON_CRASH*` → App 崩溃；
+`REASON_ANR` → 无响应被杀。自退 / 用户结束 / 安装更新**不算闪退**，不播报。
+
+判读顺序：先看 `lastAppExit` 是不是 `MEMORY_LIMIT`（是 → 降虚拟机内存、少同时跑几台，
+`adb shell am memory-limiter status` 复核）；是 `CRASH` 才去找 App 崩溃点；是 `none`
+说明 App 没被杀过，问题在 VM 或画面（回去看 137 与冻结两章）。
+
 ## 常见现象
 
 **「虚拟机跑了几十秒到几分钟后自己关闭」**
