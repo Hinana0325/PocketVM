@@ -158,7 +158,7 @@ sequenceDiagram
 
 ## 测试
 
-- **386 个纯 JVM 单测**（45 个测试套件；6 个依赖宿主机 `qemu-img` / `qemu-io` 的用例按 `assumeTrue` 跳过），无 Robolectric / `androidTest`
+- **56 个测试套件、493 个纯 JVM 用例**（6 个依赖宿主机 `qemu-img` / `qemu-io` 的用例按 `assumeTrue` 跳过），无 Robolectric / `androidTest`
 - CI：GitHub Actions（JDK 17 + Android SDK 37）
 - 本机自检：`scripts/verify.sh`（架构/测试/APK 结构）
 - Windows 本机可直接运行 `.\gradlew.bat :app:testDebugUnitTest`：`gradlew.bat` 清理 PATH 未闭合双引号，`Test` 任务用 Manifest Pathing Jar 规避 32K 命令行限制
@@ -188,4 +188,4 @@ cd android
 | **P5** | 1.0 | 📋 完整移动虚拟机管理器 |
 
 > [!NOTE]
-> 当前 `main` 分支在 0.11.0 之上还有未发版改动：TPM 2.0 阶段 2、内置 VNC 阶段 2/3、调试接口、多机同跑、VM 复制、运行时快照、qcow2 ⇄ raw 转换等，均待真机验证。
+> 当前发布版 0.11.4；`main` 未发版改动：内置 VNC 阶段 2/3、AVF（pKVM）执行层、更新检查、能力检查、诊断包预览、VmSession 拆分等，均待真机验证。

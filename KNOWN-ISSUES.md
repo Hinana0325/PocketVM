@@ -26,6 +26,8 @@
   后端或私有通道，待 QEMU 重建评估。
 - Android Guest 未到 boot_completed（SurfaceFlinger EGL），
   GSI 线实验性质，勿当已支持。
+- [needs-device-evidence] AVF（Linux 加速，main 未发版）全链路真机未验证：
+  设备特性/非保护型能力、adb 授权、crosvm 启动、串口 hvc0 与回调收尾均无真机证据。
 
 ## 旧版已修（滚动保留最近三版）
 

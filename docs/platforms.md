@@ -35,9 +35,9 @@ ARM64 的一致结论，PocketVM 的默认配置与回退逻辑就是按它搭�
 7. **进桌面后**：从驱动盘把 NetKVM / viostor / vioscsi / viogpudo 的 `.inf`
    （`w11\ARM64` 目录）右键安装；遇签名提示先把 `cert` 目录里的证书装进
    「受信任的发布者」。之后可把显示切回 virtio-gpu（1280x800）。
-8. **TPM 2.0**：`main` 已有软件 TPM 阶段 2（swtpm 0.10.2 进程管理 + 自编开 TPM2 的
-   edk2 2026.08 固件为默认，见 [third-party-sources.md](third-party-sources.md)），
-   但属未发版改动、真机验证待做；用 0.11.0 发布版装机时 QEMU 不模拟 TPM，原版
+8. **TPM 2.0**：0.11.3 起内置软件 TPM（swtpm 0.10.2 进程管理 + 自编开 TPM2 的
+   edk2 2026.08 固件为默认），编辑页「虚拟 TPM 2.0」开关（默认关）已落地，属 0.11.4
+   发布版内容、真机 `tpm.msc`/`Get-Tpm` 验证待做；旧版 0.11.0 发布包不模拟 TPM，原版
    Win11 会停在「这台电脑无法运行 Windows 11」，Shift+F10 + 注册表 `LabConfig`
    绕过（或换 Win10 ARM64）。
 9. **容量与内存**：Win11 要求 64 GB 起，建议 128 GB；内存低于 4096 MB 时

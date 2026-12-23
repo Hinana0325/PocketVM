@@ -46,7 +46,7 @@ cd android
 | iPhone 11（iOS，Inferno 执行层） | 卡在 data-protection panic，需重新 restore |
 | Linux（AVF 加速，pKVM 硬件虚拟化） | main 未发版；已实现，真机未验证（需设备支持 AVF + adb 授予两个开发态权限，仅 ARM64 Linux） |
 | Navigation Compose、Room、Hilt、WorkManager | 0.11.0 已实现 |
-| TPM 2.0（swtpm 阶段 2）、多机同跑、快照、VM 复制、调试接口 | main 未发版，真机验证待做 |
+| TPM 2.0（swtpm）、多机同跑、快照、VM 复制、调试接口 | 已实现（TPM 开关 0.11.3 起）；真机验证待做 |
 | GPU / KVM 加速 | 不在范围（KVM 仅只读探测）；AVF（pKVM）另见「Linux（AVF 加速）」平台 |
 
 控制台「画面」Tab 内置 VNC 客户端（自研 RFB，触控/按键面板/滚轮缩放/Send text/剪贴板同步）；外部 VNC 客户端（经 `adb forward`）保留为高级选项。
@@ -68,7 +68,7 @@ cd android
 | [docs/project-overview.md](docs/project-overview.md) | 项目全景：定位、架构图、技术栈、源码结构、里程碑 |
 | [docs/architecture.md](docs/architecture.md) | 分层、存储布局、启动时序与降级、网络、可观测性、关键决策 |
 | [docs/platforms.md](docs/platforms.md) | Windows 装机配方、Android 镜像与 GSI、iOS、Wear OS 研究结论 |
-| [docs/changelog.md](docs/changelog.md) | 版本演进（0.6.x–0.11.0 与 main 未发版）与真机验证状态 |
+| [docs/changelog.md](docs/changelog.md) | 版本演进（0.6.x–0.11.4 与 main 未发版）与真机验证状态 |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 错误码、常见现象、看门狗判读、iOS 专章、抓诊断 |
 | [docs/debug-api.md](docs/debug-api.md) | 本机只读调试接口（默认关、需 token） |
 | [docs/build-environment.md](docs/build-environment.md) | JDK 17 + Android SDK 37 环境搭建、构建与自检 |

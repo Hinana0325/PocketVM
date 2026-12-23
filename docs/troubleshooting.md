@@ -63,7 +63,7 @@ UEFI 在跑但没找到可启动设备。检查 ISO 是否被识别为 CD-ROM（
 virtio-win ISO 加载驱动。
 
 **安装程序停在「这台电脑无法运行 Windows 11」**
-缺 TPM 2.0 / Secure Boot。QEMU 需要外挂 swtpm，当前未打包。按 Shift+F10 打开命令行：
+缺 TPM 2.0 / Secure Boot。0.11.3 起可在编辑页打开「虚拟 TPM 2.0」开关（swtpm 随包）；未开启时可按 Shift+F10 打开命令行：
 
 ```
 reg add HKLM\SYSTEM\Setup\LabConfig /v BypassTPMCheck /t REG_DWORD /d 1 /f
@@ -155,9 +155,8 @@ App 按设备内存设上限，QEMU 子进程（与 App 同 UID）占几个 GB �
 固件还没初始化显卡（启动前 10–30 秒正常），或 `virtio-gpu` 未被 edk2 驱动。
 日志里出现 `Display output` 相关字样前不要判断为故障。
 
-**没有画面（App 内预期行为）**
-App 不内置渲染器。`adb forward tcp:5900 tcp:5900` 后用桌面 VNC 客户端连
-`127.0.0.1:5900`。局域网模式暂不可用，不要切到「局域网」。
+**内置画面连不上 / 黑屏**
+先确认 VM 处于「运行中」且 QEMU 的 VNC 端口在监听；控制台「画面」Tab 会自动连接内置 RFB 客户端。也可 `adb forward tcp:5900 tcp:5900` 后用桌面 VNC 客户端连 `127.0.0.1:5900`（外部客户端为高级选项）。局域网模式暂不可用，不要切到「局域网」。
 
 ## 运行期看门狗（run-*.watchdog.jsonl）
 

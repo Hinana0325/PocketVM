@@ -138,10 +138,7 @@ QCOW2 v3 头（256 KiB）。qcow2 ⇄ raw 转换走 `qemu-img convert`（临时�
 `10.0.2.15`，出网走手机网络；设备模型 `virtio-net-pci`，依赖 `-L` 数据目录的
 `efi-virtio.rom`，ROM 缺失时自动禁用网卡而不是让 VM 起不来。无桥接。
 
-- **VNC** 是显示接口，App 不内置渲染器。只绑 `127.0.0.1`（仅本机），用
-  `adb forward tcp:5900 tcp:5900` 后桌面客户端连；局域网模式因 QEMU 构建缺
-  DES 后端不可用，入口已下线（P1 决策 D1=B），校验器以 `VNC_LAN_UNAVAILABLE`
-  兜底拦截。VNC 参数用显示号不是端口（port − 5900）。
+- **VNC** 是显示接口。控制台「画面」Tab 内置自研 RFB 客户端（触控/按键面板/滚轮缩放/Send text/剪贴板同步；阶段 2/3 已实现、真机待验收），外部 VNC 客户端经 `adb forward` 保留为高级选项。只绑 `127.0.0.1`（仅本机）；局域网模式因 QEMU 构建缺 DES 后端不可用，入口已下线（P1 决策 D1=B），校验器以 `VNC_LAN_UNAVAILABLE` 兜底拦截。VNC 参数用显示号不是端口（port − 5900）。
 - **端口转发（hostfwd）** 把客户机服务发布到手机：如手机 `5389` → 客户机
   `3389`（远程桌面预设）、`2022` → `22`（SSH）。敞口策略与 VNC 一致；
   手机侧端口从 1024 起（应用无 `CAP_NET_BIND_SERVICE`）。

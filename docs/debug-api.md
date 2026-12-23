@@ -60,7 +60,7 @@
 | POST | `/api/v1/vms/{id}/stop` | 同上 |
 | POST | `/api/v1/vms/{id}/restart` | 同上（先停后起，走同一条关机链路，不要直接 kill） |
 
-TPM 状态端点这次不做：swtpm 代码在 `tpm-phase2` 分支，main 上没有，等合并后再接。
+TPM 状态端点这次不做：当前调试接口未提供 TPM 端点，后续如需要再接。
 
 ## 5. Token 管理
 
