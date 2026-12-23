@@ -4,7 +4,9 @@ import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.data.VmConfigRepository
 import dev.pocketvm.diagnostics.AgentFeed
 import dev.pocketvm.runtime.QemuEnvironment
+import dev.pocketvm.core.model.VmPlatform
 import dev.pocketvm.runtime.VmSessionHost
+import dev.pocketvm.runtime.avf.AvfAssets
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -42,6 +44,28 @@ class VmCloner @Inject constructor(
                     if (sessions.isRunning(source.id)) source.id else null,
                     sessions.stateOf(source.id),
                 )?.let { error(it) }
+
+                // AVF 平台没有 qcow2 / UEFI vars / TPM：复制的是配置与导入的内核三件套。
+                if (source.platform == VmPlatform.AVF_ARM64) {
+                    val sourceDir = AvfAssets.dir(layout, source.id)
+                    val kernel = AvfAssets.file(layout, source.id, AvfAssets.KERNEL)
+                    require(kernel.isFile && kernel.length() > 0) { "源虚拟机还没有导入 AVF 内核，无法复制" }
+                    val totalBytes = sourceDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                    require(layout.freeSpaceBytes() > totalBytes) { "剩余空间不足，无法复制 AVF 资源" }
+                    val newId = UUID.randomUUID().toString()
+                    val newDir = layout.vmDir(newId).apply { mkdirs() }
+                    _progress.value = "正在复制 AVF 启动资源…"
+                    sourceDir.copyRecursively(File(newDir, "avf"), overwrite = true)
+                    val copy = source.copy(
+                        id = newId,
+                        name = CloneNaming.uniqueCloneName(source.name, existingNames),
+                        createdAtEpochMs = System.currentTimeMillis(),
+                    )
+                    repository.save(copy)
+                    _progress.value = null
+                    AgentFeed.event("vm.cloned", "source" to source.id, "clone" to newId, "platform" to "AVF")
+                    return@runCatching copy
+                }
 
                 val sourceDisk = layout.diskFile(source.id)
                 require(sourceDisk.isFile && sourceDisk.length() > 0) { "源虚拟机还没有磁盘，无法复制" }

@@ -171,6 +171,9 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     // SSH 控制台：mwiede 的 JSch 分支，纯 Java、支持 rsa-sha2/ed25519。
     implementation(libs.jsch)
+    // AVF（android.system.virtualmachine.*）是 @SystemApi，只能反射调用；
+    // Android 14+ 隐藏 API 限制需要 HiddenApiBypass 在进程启动时放开。
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
     // 调试接口（docs/debug-api.md）：本地 HTTP，只读 + 回环 + token。
     implementation(libs.ktor.server.core)
     implementation(libs.ktor.server.cio)

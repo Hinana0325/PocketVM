@@ -75,6 +75,31 @@ object CapabilityProbe {
         null -> ProbeItem("executor", "执行层", ProbeSeverity.REQUIRED, ProbeStatus.UNKNOWN, detail)
     }
 
+    /**
+     * AVF 是可选执行层：只能作为警告项。设备具备 AVF 但缺开发态权限时明确
+     * 提示授权命令；设备没有 AVF 特征/仅保护型时只标「未知」不制造噪音。
+     */
+    fun avfItem(readiness: dev.pocketvm.runtime.avf.AvfCapabilities.Readiness): ProbeItem {
+        val label = "AVF 加速"
+        val blocker = readiness.blocker
+        return when {
+            blocker == null -> ProbeItem(
+                "avf", label, ProbeSeverity.WARNING, ProbeStatus.PASS,
+                "可用（${dev.pocketvm.runtime.avf.AvfCapabilities.decode(readiness.capabilities)}）",
+                "",
+            )
+            readiness.feature && readiness.managerPresent && readiness.managerAvailable &&
+                (!readiness.canManage || !readiness.canCustom) -> ProbeItem(
+                "avf", label, ProbeSeverity.WARNING, ProbeStatus.FAIL,
+                blocker.message, blocker.hint,
+            )
+            else -> ProbeItem(
+                "avf", label, ProbeSeverity.WARNING, ProbeStatus.UNKNOWN,
+                blocker.message, "",
+            )
+        }
+    }
+
     fun report(items: List<ProbeItem>): ProbeReport = ProbeReport(items)
 
     /**
@@ -86,9 +111,11 @@ object CapabilityProbe {
         executorReady: Boolean?,
         executorDetail: String,
         vms: List<Pair<String, Int>> = emptyList(),
+        avf: dev.pocketvm.runtime.avf.AvfCapabilities.Readiness? = null,
     ): ProbeReport {
         val items = mutableListOf<ProbeItem>()
         items += executorItem(executorReady, executorDetail)
+        if (avf != null) items += avfItem(avf)
         if (vms.isEmpty()) {
             items += memoryItem(deviceMemoryMb, 0)
         } else {

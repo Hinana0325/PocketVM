@@ -8,6 +8,7 @@ import dagger.hilt.android.HiltAndroidApp
 import dev.pocketvm.debug.DebugServerManager
 import dev.pocketvm.diagnostics.AgentFeed
 import dev.pocketvm.runtime.DeviceInfo
+import dev.pocketvm.runtime.avf.AvfReflect
 import dev.pocketvm.storage.VmStorageLayout
 import dev.pocketvm.work.LogCleanupScheduler
 import javax.inject.Inject
@@ -45,6 +46,9 @@ class PocketVmApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // AVF 的 android.system.virtualmachine.* 是隐藏的 SystemApi：在进程
+        // 最早处放开隐藏 API 例外（只针对 AVF 包名，不影响其它反射）。
+        AvfReflect.exemptHiddenApis()
         // The channel is opened here, not at the first launch, so that "app is up
         // but no VM was ever started" is visible from outside — that is precisely
         // when the paths, version and device facts are worth having. The probe is

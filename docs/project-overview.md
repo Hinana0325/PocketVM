@@ -2,7 +2,7 @@
 
 ## 一句话定位
 
-**在未 Root 的 ARM64 Android 手机上，用 QEMU TCG 软模拟运行 Windows / Linux / iOS 虚拟机。**
+**在未 Root 的 ARM64 Android 手机上，用 QEMU TCG 软模拟运行 Windows / Linux / iOS 虚拟机；Linux 还可选 Android 官方 AVF（pKVM）硬件加速执行层。**
 
 > [!IMPORTANT]
 > 目标设备：小米 14 Pro（骁龙 8 Gen 3），未 Root。已在真机上完成 Windows 11 ARM64 从安装到桌面的全流程。
@@ -72,6 +72,7 @@ flowchart TD
 | **Windows / Linux ARM64** | `libqemu-system-aarch64.so`（QEMU 11.1.2 + edk2） | ✅ Win11 已到桌面 |
 | **iPhone 11（iOS）** | `libqemu-inferno-system-aarch64.so`（Inferno，QEMU 10.0.2 fork） | ⚠️ 卡在 data-protection panic，需重新 restore |
 | **Android ARM64** | 复用 UEFI 链路，导入预制磁盘镜像 | ⚠️ 实验阶段 |
+| **Linux（AVF 加速）** | Android AVF（pKVM + crosvm，第三方 APK 反射 @SystemApi + HiddenApiBypass） | main 未发版；真机未验证 |
 
 ---
 
@@ -86,7 +87,7 @@ flowchart TD
 | 数据 | Room 2.7.2 + DataStore Preferences |
 | 导航 | Navigation Compose |
 | 定时任务 | WorkManager 2.12.0（日志清理） |
-| 执行层 | QEMU 11.1.2 TCG / Inferno（iOS） |
+| 执行层 | QEMU 11.1.2 TCG / Inferno（iOS）/ AVF（pKVM，仅 ARM64 Linux） |
 | 固件 | edk2 2026.08（AAVMF，64 MiB pflash） |
 
 ---

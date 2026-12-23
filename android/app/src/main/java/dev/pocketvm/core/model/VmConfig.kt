@@ -151,6 +151,16 @@ data class VmConfig(
      * *not* validated, because the whole point is to try unmodelled options.
      */
     val extraArgs: List<String> = emptyList(),
+    /**
+     * 仅 AVF 平台使用：追加到内核命令行的额外参数（如 `root=/dev/vda rw`）。
+     * 不会传给 QEMU / Inferno。
+     */
+    val avfCmdline: String = "",
+    /**
+     * 仅 AVF 平台使用：是否给客户机挂 virtio-net（默认开；AVF 网络特性被
+     * 厂商关闭时启动器会跳过网络声明）。
+     */
+    val avfNetwork: Boolean = true,
     val createdAtEpochMs: Long = System.currentTimeMillis(),
 ) {
     companion object {

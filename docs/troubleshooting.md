@@ -265,6 +265,25 @@ syscall 号是 arm64 通用号（`StallAttributor.syscallName`
 IO 线程，不占主线程。用户停止前会先取消看门狗，关机过程中的 VNC/QMP 失联不会被
 记成异常窗口。
 
+## AVF（Linux（AVF 加速））
+
+AVF 平台（pKVM + crosvm）不走 QEMU，先看控制台「控制台」Tab 的串口终端，再看启动失败提示与环境页「能力检查」的 AVF 项。
+
+| 现象 / 提示 | 原因与处理 |
+| --- | --- |
+| `AVF 不可用：这台设备没有声明 AVF（android.software.virtualization_framework）` | 设备没有启用 pKVM（或系统被厂商裁剪）。AVF 只适用于支持它的机型（多数 Pixel 6 及之后、部分 Android 15+ 新芯片）；这台设备请用 QEMU 平台。 |
+| `AVF 不可用：缺少 AVF 开发态权限` | 在电脑上执行 `adb shell pm grant <包名> android.permission.MANAGE_VIRTUAL_MACHINE` 与 `... USE_CUSTOM_VIRTUAL_MACHINE`；没有电脑用 Shizuku 的 rish。卸载重装后要重新授权。 |
+| `AVF 不可用：系统里没有可用的 VirtualMachineManager` | Android 版本低于 14（API 33 及以下直接拦截）或系统裁剪了 AVF 服务；需 Android 14+ 且系统启用 AVF。 |
+| `设备只支持受保护虚拟机（protected VM）` | 自定义 Linux 内核只能以非保护型 VM 启动（保护型要求 pvmfw 验签的 payload）。此设备请用 QEMU。 |
+| `还没有导入 Linux 内核` / `导入的内核不是 ARM64 Linux 内核` | 在编辑页「AVF 启动资源」导入 ARM64 的 raw `Image` 或 gzip 压缩的 `vmlinuz` / `Image.gz`；x86 内核、压缩包（zip）或多架构镜像都不行。 |
+| `AVF 创建虚拟机失败` / `AVF 启动失败` | 厂商 AVF 版本可能缺少自定义镜像、网络或 GPU 配置 API，或 `getOrCreate/setConfig/run` 被系统拒绝；看 `run-<id>.log` 里的错误与日志末尾的 `AVF onError` 原因码。 |
+| 客户机已启动但没有串口输出 | 内核命令行需带 `console=hvc0`（默认已自动附加）；若自行覆盖了命令行，加回 `console=hvc0 earlycon keep_bootcon`。 |
+| 反复出现「客户机在启动/运行中重启」 | 多见于 MATCH_HOST 克隆宿主大小核拓扑时部分 SoC 早启动复位；先把 vCPU 调到 1（ONE_CPU）或用命令行 `nr_cpus=1` 试，再逐步加核。 |
+| 刚启动就停 / 提示「设备未启用 AVF 网络特性」 | 该设备 `isFeatureEnabled("com.android.kvm.NETWORK")` 为 false，启动器会自动按无网络启动；关闭「给客户机挂 virtio-net」可避免困惑。 |
+| 状态「运行中」但性能页暂无数据 | AVF 客户机由系统 virtualizationservice 托管，不是本 App 的子进程，没有 `/proc/<pid>` 可采样；性能页暂无数据属正常。 |
+
+AVF 在无人真机连接的情况下实现，以上排障条目基于 AOSP API 与代码路径整理，**真机验证待做**。
+
 ## iOS / Inferno（t8030）
 
 iOS 的失败几乎都写在**串口内核日志**里，QEMU 自己常常还活着或以 0 退出。

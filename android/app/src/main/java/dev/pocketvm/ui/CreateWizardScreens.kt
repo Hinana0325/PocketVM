@@ -265,10 +265,12 @@ fun CreateBasicScreen(
     }
     val isApple = draft.platform == VmPlatform.APPLE_T8030
     val isAndroid = draft.platform == VmPlatform.ANDROID_ARM64
+    val isAvf = draft.platform == VmPlatform.AVF_ARM64
     WizardScaffold(
         step = 1,
         title = "新建虚拟机",
-        subtitle = "QEMU 11.1.2 · TCG 软件模拟 · VNC 显示",
+        subtitle = if (isAvf) "Android AVF · pKVM 硬件虚拟化 · 串口终端"
+        else "QEMU 11.1.2 · TCG 软件模拟 · VNC 显示",
         state = state,
         createVm = createVm,
         contentPadding = contentPadding,
@@ -281,6 +283,7 @@ fun CreateBasicScreen(
         IdentitySection(draft = draft, createVm = createVm)
         if (isApple) AppleSection(draft = draft, state = state, createVm = createVm)
         if (isAndroid) AndroidDiskSection(draft = draft, state = state, createVm = createVm)
+        if (isAvf) AvfSection(draft = draft, createVm = createVm)
     }
 }
 
@@ -303,6 +306,7 @@ fun CreateHardwareScreen(
     }
     val isApple = draft.platform == VmPlatform.APPLE_T8030
     val isAndroid = draft.platform == VmPlatform.ANDROID_ARM64
+    val isAvf = draft.platform == VmPlatform.AVF_ARM64
     WizardScaffold(
         step = 2,
         title = "硬件资源",
@@ -316,7 +320,7 @@ fun CreateHardwareScreen(
         onSave = null,
     ) {
         HardwareSection(draft = draft, state = state, createVm = createVm)
-        if (!isApple && !isAndroid) StorageBusSection(draft = draft, createVm = createVm)
+        if (!isApple && !isAndroid && !isAvf) StorageBusSection(draft = draft, createVm = createVm)
     }
 }
 
@@ -339,10 +343,11 @@ fun CreateDevicesScreen(
     }
     val isApple = draft.platform == VmPlatform.APPLE_T8030
     val isAndroid = draft.platform == VmPlatform.ANDROID_ARM64
+    val isAvf = draft.platform == VmPlatform.AVF_ARM64
     WizardScaffold(
         step = 3,
         title = "设备与介质",
-        subtitle = "固件 / 安装镜像 / 驱动盘",
+        subtitle = if (isAvf) "资源在第 1 步导入" else "固件 / 安装镜像 / 驱动盘",
         state = state,
         createVm = createVm,
         contentPadding = contentPadding,
@@ -351,8 +356,8 @@ fun CreateDevicesScreen(
         onNext = onNext,
         onSave = null,
     ) {
-        if (!isApple) FirmwareSection(draft = draft, state = state, createVm = createVm)
-        if (!isApple && !isAndroid) {
+        if (!isApple && !isAndroid && !isAvf) FirmwareSection(draft = draft, state = state, createVm = createVm)
+        if (!isApple && !isAndroid && !isAvf) {
             InstallMediaSection(draft = draft, state = state, createVm = createVm)
             DriverIsoSection(draft = draft, state = state, createVm = createVm)
         }
@@ -366,6 +371,14 @@ fun CreateDevicesScreen(
         if (isAndroid) {
             Text(
                 "Android 机型从导入的磁盘镜像启动，没有安装介质与驱动盘。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (isAvf) {
+            Text(
+                "AVF 机型没有 UEFI 固件、ISO 与驱动盘：内核 / initrd / rootfs 在第 1 步的「AVF 启动资源」里导入，" +
+                    "第 4 步只有串口终端（无 VNC）。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -392,11 +405,12 @@ fun CreateRuntimeScreen(
     }
     val isApple = draft.platform == VmPlatform.APPLE_T8030
     val isAndroid = draft.platform == VmPlatform.ANDROID_ARM64
+    val isAvf = draft.platform == VmPlatform.AVF_ARM64
     var portValid by remember { mutableStateOf(true) }
     WizardScaffold(
         step = 4,
         title = "运行环境",
-        subtitle = "VNC 显示 / 启动模式 / 高级选项",
+        subtitle = if (isAvf) "串口终端 / 无 VNC" else "VNC 显示 / 启动模式 / 高级选项",
         state = state,
         createVm = createVm,
         contentPadding = contentPadding,
@@ -404,20 +418,29 @@ fun CreateRuntimeScreen(
         onPrev = onPrev,
         onNext = onNext,
         onSave = null,
-        nextEnabled = portValid,
+        nextEnabled = if (isAvf) true else portValid,
     ) {
-        VncDisplaySection(
-            draft = draft,
-            createVm = createVm,
-            onPortValidChange = { portValid = it },
-        )
-        if (!isApple && !isAndroid) AdvancedSection(draft = draft, createVm = createVm)
-        if (isApple || isAndroid) {
+        if (isAvf) {
             Text(
-                "iPhone / Android 机型没有高级启动选项：显示与启动方式由平台固定。",
+                "AVF 客户机没有虚拟显示设备：启动后在控制面「控制台」Tab 的串口终端（hvc0）里交互。" +
+                    "内核附加命令行与网络开关在第 1 步的「AVF 启动资源」里设置。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        } else {
+            VncDisplaySection(
+                draft = draft,
+                createVm = createVm,
+                onPortValidChange = { portValid = it },
+            )
+            if (!isApple && !isAndroid) AdvancedSection(draft = draft, createVm = createVm)
+            if (isApple || isAndroid) {
+                Text(
+                    "iPhone / Android 机型没有高级启动选项：显示与启动方式由平台固定。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -470,12 +493,13 @@ fun CreateReviewScreen(
 fun DraftSummarySection(draft: VmConfig, state: UiState) {
     val isApple = draft.platform == VmPlatform.APPLE_T8030
     val isAndroid = draft.platform == VmPlatform.ANDROID_ARM64
+    val isAvf = draft.platform == VmPlatform.AVF_ARM64
     SectionCard(title = "配置汇总", subtitle = "保存后可在详情页修改") {
         KeyValueRow("名称", draft.name)
         KeyValueRow("平台", draft.platform.label)
         KeyValueRow("CPU", "${draft.cpuCores} vCPU")
         KeyValueRow("内存", "${draft.memoryMb} MB")
-        if (!isApple && !isAndroid) {
+        if (!isApple && !isAndroid && !isAvf) {
             KeyValueRow("磁盘", "${draft.diskSizeGb} GB（${draft.storageController.name}）")
             KeyValueRow("安装介质", draft.isoPath?.substringAfterLast('/') ?: "无")
             KeyValueRow("驱动盘", draft.driverIsoPath?.substringAfterLast('/') ?: "无")
@@ -492,22 +516,29 @@ fun DraftSummarySection(draft: VmConfig, state: UiState) {
             val sizeMb = (state.androidDisks[draft.id] ?: 0L) / (1024 * 1024)
             KeyValueRow("磁盘镜像", if (sizeMb > 0) "$sizeMb MB" else "未导入")
         }
-        KeyValueRow("VNC 端口", "${draft.vncPort}（仅本机）")
-        KeyValueRow("显示设备", draft.displayDevice.label)
-        KeyValueRow(
-            "启动模式",
-            when (draft.launchMode) {
-                dev.pocketvm.core.model.LaunchMode.AUTO -> "自动"
-                dev.pocketvm.core.model.LaunchMode.STANDARD -> "标准"
-                dev.pocketvm.core.model.LaunchMode.COMPAT -> "兼容"
-                dev.pocketvm.core.model.LaunchMode.MINIMAL -> "最小"
-            },
-        )
-        if (draft.portForwards.isNotEmpty()) {
+        if (isAvf) {
+            KeyValueRow("AVF 串口", "hvc0（控制面「控制台」Tab）")
+            KeyValueRow("AVF 网络", if (draft.avfNetwork) "virtio-net 开" else "关")
+            KeyValueRow("内核命令行", draft.avfCmdline.ifBlank { "默认（console=hvc0 earlycon…）" })
+        }
+        if (!isAvf) {
+            KeyValueRow("VNC 端口", "${draft.vncPort}（仅本机）")
+            KeyValueRow("显示设备", draft.displayDevice.label)
             KeyValueRow(
-                "端口转发",
-                draft.portForwards.joinToString("、") { "${it.hostPort}→${it.guestPort}" },
+                "启动模式",
+                when (draft.launchMode) {
+                    dev.pocketvm.core.model.LaunchMode.AUTO -> "自动"
+                    dev.pocketvm.core.model.LaunchMode.STANDARD -> "标准"
+                    dev.pocketvm.core.model.LaunchMode.COMPAT -> "兼容"
+                    dev.pocketvm.core.model.LaunchMode.MINIMAL -> "最小"
+                },
             )
+            if (draft.portForwards.isNotEmpty()) {
+                KeyValueRow(
+                    "端口转发",
+                    draft.portForwards.joinToString("、") { "${it.hostPort}→${it.guestPort}" },
+                )
+            }
         }
     }
 }

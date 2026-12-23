@@ -5,7 +5,7 @@ PocketVM：在未 Root 的 arm64 Android 手机上用 QEMU TCG 跑 Windows ARM64
 ## 当前状态与文档地图
 
 - 当前发布版 `0.11.4-qemu11.1.2-edk2026.08`（versionCode 62，2026-12-20 发布）；Win11 已真机到桌面。0.11.4 落地 iDroid 全历史学习十条（见 docs/idroid-learnings.md，只借思想不借代码），真机验证待做；0.11.3 的虚拟 TPM 2.0 开关真机 tpm.msc 验证仍待做。版本历史与验证结论单点存放在 `docs/changelog.md`，不要在别处复制一份。
-- **技术栈规则**：凡有官方（Google/JetBrains）方案的地方一律用官方的，不用自写替代品。例外只有 QEMU 11.1.2 + edk2（Android 没有官方虚拟化接口）和 JSch（没有官方 SSH 库）。
+- **技术栈规则**：凡有官方（Google/JetBrains）方案的地方一律用官方的，不用自写替代品。例外：QEMU 11.1.2 + edk2（Windows / x86 等没有官方通用虚拟化方案；AVF 只跑 ARM64 Linux，不能替代它）、JSch（没有官方 SSH 库）、HiddenApiBypass 6.1（AVF 的 `android.system.virtualmachine.*` 是 @SystemApi，公开 `android.jar` 里没有，只能反射并在 Application.onCreate 放开隐藏 API 例外）。
 - 平台状态与装机配方见 `docs/platforms.md`；项目全景见 `docs/project-overview.md`；阶段与版本节奏见 `docs/roadmap.md`；优化进度见 `docs/optimization-plan.md`。README 只留入口与索引，细节进对应文档、事实单点存放。
 
 ## 硬约束（动手前先读）
@@ -35,6 +35,16 @@ PocketVM：在未 Root 的 arm64 Android 手机上用 QEMU TCG 跑 Windows ARM64
 - **重建 restore 的环境已在本机搭好并跑到 `Uploading filesystem: 77%`**（2026-11-12 晚，用户中途叫停交接他人）。资产在 Arch VM 的 `~/pvm`（Inferno host 构建、idevicerestore 含两处补丁、companion initramfs、restore 磁盘、`start-*.sh`），IPSW 与 assets 在 `C:/tmp/ios-restore/`，**临时交接文档 `C:/tmp/ios-restore/HANDOFF.md`**（含 SSH 凭据、复现步骤、踩坑清单）。三个必踩的坑：`irecv_init` 新版已移除、`HardwareModel` 要把 `N104DEV` 转小写 `n104ap` 再查表、`-chardev socket,...,logfile=` + `-serial chardev:` 会 `error_setv` 断言 core dump（改 `-serial file:`）。
 - 编辑页「恢复模式」开关把 `-pvm-apple-restore`（可选 `-pvm-apple-usb=<IP>:<端口>`）写进 `extraArgs`，`startApple` 翻译成 `-initrd 038-44135-124.dmg` + `boot-mode=enter_recovery` + `usb-conn-*`；用 extraArgs 当载体是为了不动 Room 表结构。正常启动时这些参数一个都不出现，改 `AppleCommandBuilder` 后要跑 `AppleCommandBuilderTest` 里 `normal boot keeps the upstream command` 那条。
 - `sep_nvram` 必须**精确 64 KiB**（`at24c-eeprom` 按定值校验后盾文件，旧还原包给 2 KiB）：`AppleAssets` 导入时补零、启动前再幂等 `repair()` 自愈；`status()`/`validate()` 按精确大小判定，别退回「≥2 KiB 就算过」。还原 ramdisk `038-44135-124.dmg` 是可选资源，导入时收下但不参与必需校验。
+
+## AVF（pKVM）执行层（main 未发版，真机未验证）
+
+- 第四个平台 `VmPlatform.AVF_ARM64`（「Linux（AVF 加速）」）：Android 官方 Virtualization Framework（pKVM + crosvm）启动**非保护型自定义 ARM64 Linux 客户机**。**不能跑 Windows**，Windows 仍走 QEMU。代码在 `runtime/avf/`（`AvfCapabilities` / `AvfLaunchPlan` / `AvfKernel` / `AvfExitReason` / `AvfAssets` / `AvfReflect` / `AvfProbe` / `AvfLaunchRunner`）、`ui/AvfViewModel.kt`、配置与列表/控制台/环境页分支。
+- **隐藏 API 与权限**：`android.system.virtualmachine.*` 不在公开 `android.jar`，全部经 `AvfReflect` 反射；`PocketVmApp.onCreate` 调 `AvfReflect.exemptHiddenApis()`（HiddenApiBypass 6.1，只放 `Landroid/system/virtualmachine/`、`Landroid/system/virtualizationservice/`）。Manifest 声明可选 feature `android.software.virtualization_framework` 与开发态权限 `MANAGE_VIRTUAL_MACHINE` / `USE_CUSTOM_VIRTUAL_MACHINE`；第三方 APK 必须 `adb shell pm grant <包名> ...`（或 Shizuku rish），卸载重装后需重授。设备需 Android 14+ 且能力位含非保护型（只支持 protected VM 不能加载自定义内核）。只读能力探测在 `AvfProbe.check`，环境页「能力检查」的 `CapabilityProbe.avfItem` 只在缺权限时标警告并给命令，无 AVF 特征只标未知。
+- **启动资源**：按 VM 存在 `vms/<id>/avf/`（`AvfAssets`）：`kernel` 必需（raw ARM64 Image 或 gzip vmlinuz；`AvfKernel.prepareRaw` 启动前解压到 `kernel.raw` 并校验偏移 0x38 的 `ARM\x64` 魔数）、`initrd` 可选、`rootfs.img` 可选（raw，作为可写 `/dev/vda`）。资源不进 APK，经编辑页/向导第 1 步「AVF 启动资源」导入（`.part` 原子改名）。配置新字段 `avfCmdline`（追加，≤1024 字符）与 `avfNetwork`（默认开；设备 `isFeatureEnabled("com.android.kvm.NETWORK")` 为 false 时启动器自动按无网络启动并在日志注明）。
+- **命令行与拓扑**：基命令 `console=hvc0 earlycon keep_bootcon ignore_loglevel mitigations=off arm64.nompam`，多核加 `nr_cpus=N`。`setCpuTopology` 只能 1 核（ONE_CPU）或 MATCH_HOST（克隆宿主大小核拓扑，部分 SoC 早启动复位）；精确 vCPU 数的 AIDL 改写未实现，靠 `nr_cpus` 兜底。
+- **运行链路**：没有 QEMU/QMP/VNC/SSH。`AvfLaunchRunner` 经 `AvfReflect` `getOrCreate` → `setConfig`（不兼容则 delete+create）→ `setCallback` → `getConsoleOutput/Input` → `run()`；串口输出泵进 `run-<id>.serial.log`（>8MB 截断留最近 64KB），输入由控制台写 `getConsoleInput()`。`VmSession.startLocked` 在 Apple 分支旁分派到 `avfRunner.start`，hooks 回写 `Preparing/Running(pid=0)/Exited`；`stopLocked` 在无 QEMU 进程且 AVF 活跃时调 `avfRunner.stop`（`VirtualMachine.stop()` + 等回调，超时强制收尾）。`AvfExitReason` 把回调 STOP_REASON/ERROR 翻成中文。网络开时声明无头 2D GPU（避免 Pixel virtmgr 选缺 net 的 crosvm_minimal）。
+- **UI**：`ConsoleScreen` 对 AVF 只显示「控制台（串口终端）」与「性能」两 Tab（复用 LogsTab，隐藏 QEMU 输出/画面/SSH/概览）；列表/详情/向导/配置页对 AVF 隐藏 QEMU 固件、ISO、驱动盘、磁盘容量、VNC、hostfwd 等，平台统计/摘要改显示串口 hvc0 与网络开关。`CreateVmViewModel.refreshIssues` 对 AVF 校验 `AVF_KERNEL_MISSING` / `AVF_KERNEL_INVALID`（ERROR）与 `AVF_MEMORY_LOW` / `AVF_BOOT_MEDIA_EMPTY`（WARNING）。
+- **未验证**：本机无真机连接（`adb devices` 为空），AVF 全链路（能力/授权/crosvm/串口/回调）均未真机验证；仅 `AvfLaunchTest` 等纯 JVM 单测与本地编译通过。参考过 Podroid（GPLv2）只查 API 事实，**未复制其代码**（PocketVM 为 MIT）。真机验证先看 `adb shell pm list features | grep virtualization_framework` 与 `getCapabilities()`。
 
 ## Android（ARM64）机型（0.10.27）
 

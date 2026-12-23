@@ -149,23 +149,25 @@ fun VmConfigScreen(
 private fun configCategorySummary(vm: VmConfig, category: ConfigCategory): String {
     val isApple = vm.platform == VmPlatform.APPLE_T8030
     val isAndroid = vm.platform == VmPlatform.ANDROID_ARM64
+    val isAvf = vm.platform == VmPlatform.AVF_ARM64
     return when (category) {
         ConfigCategory.PROCESSOR -> "${vm.cpuCores} vCPU"
         ConfigCategory.MEMORY -> "${vm.memoryMb} MB"
         ConfigCategory.STORAGE -> when {
-            isApple || isAndroid -> "平台固定，不可改"
+            isApple || isAndroid || isAvf -> "平台固定，不可改"
             else -> "${vm.diskSizeGb} GB · ${vm.storageController.name}"
         }
         ConfigCategory.DEVICE -> when {
             isApple -> "iOS 资源"
             isAndroid -> "Android 磁盘镜像"
+            isAvf -> "AVF 内核 / initrd / rootfs"
             else -> listOfNotNull(
                 vm.firmwareCodePath?.substringAfterLast('/'),
                 vm.isoPath?.substringAfterLast('/'),
                 vm.driverIsoPath?.substringAfterLast('/'),
             ).joinToString(" · ").ifBlank { "固件 / 介质未选" }
         }
-        ConfigCategory.RUNTIME -> "VNC ${vm.vncPort} · " +
+        ConfigCategory.RUNTIME -> if (isAvf) "串口 hvc0 · 无 VNC" else "VNC ${vm.vncPort} · " +
             when (vm.launchMode) {
                 LaunchMode.AUTO -> "自动"
                 LaunchMode.STANDARD -> "标准"
@@ -196,6 +198,7 @@ fun VmConfigCategoryScreen(
     }
     val isApple = draft.platform == VmPlatform.APPLE_T8030
     val isAndroid = draft.platform == VmPlatform.ANDROID_ARM64
+    val isAvf = draft.platform == VmPlatform.AVF_ARM64
     // 运行环境分类含 VNC 端口输入：端口没输完时禁用保存（与向导一致）。
     var portValid by remember { mutableStateOf(true) }
     val saveEnabled = state.importing == null && (category != ConfigCategory.RUNTIME || portValid)
@@ -286,11 +289,15 @@ fun VmConfigCategoryScreen(
                     }
                 }
                 ConfigCategory.STORAGE -> {
-                    if (isApple || isAndroid) {
+                    if (isApple || isAndroid || isAvf) {
                         SectionCard(title = "存储", subtitle = "该平台的存储由导入的镜像决定") {
                             Text(
-                                if (isApple) "iPhone 11 的系统盘来自还原包里的 nvme 镜像，不在这里改大小。"
-                                else "Android 的系统盘就是导入的磁盘镜像本身，不在这里改大小。",
+                                when {
+                                    isApple -> "iPhone 11 的系统盘来自还原包里的 nvme 镜像，不在这里改大小。"
+                                    isAndroid -> "Android 的系统盘就是导入的磁盘镜像本身，不在这里改大小。"
+                                    else -> "AVF 的根文件系统来自「设备」页导入的 rootfs 磁盘（raw 镜像），" +
+                                        "不在这里创建 qcow2。"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -324,6 +331,8 @@ fun VmConfigCategoryScreen(
                         AppleSection(draft = draft, state = state, createVm = createVm)
                     } else if (isAndroid) {
                         AndroidDiskSection(draft = draft, state = state, createVm = createVm)
+                    } else if (isAvf) {
+                        AvfSection(draft = draft, createVm = createVm)
                     } else {
                         FirmwareSection(draft = draft, state = state, createVm = createVm)
                         InstallMediaSection(draft = draft, state = state, createVm = createVm)
@@ -331,18 +340,32 @@ fun VmConfigCategoryScreen(
                     }
                 }
                 ConfigCategory.RUNTIME -> {
-                    VncDisplaySection(
-                        draft = draft,
-                        createVm = createVm,
-                        onPortValidChange = { portValid = it },
-                    )
-                    if (!isApple && !isAndroid) AdvancedSection(draft = draft, createVm = createVm)
-                    if (isApple || isAndroid) {
-                        Text(
-                            "iPhone / Android 机型没有高级启动选项：显示与启动方式由平台固定。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (isAvf) {
+                        SectionCard(
+                            title = "AVF 运行环境",
+                            subtitle = "串口终端 · 无 VNC / QMP / SSH",
+                        ) {
+                            Text(
+                                "AVF 客户机没有虚拟显示设备：启动后在控制面「控制台」Tab 的串口终端（hvc0）里交互，" +
+                                    "可输入命令并查看内核 / 系统日志。内核附加命令行与网络开关在「设备」页的 AVF 启动资源里改。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        VncDisplaySection(
+                            draft = draft,
+                            createVm = createVm,
+                            onPortValidChange = { portValid = it },
                         )
+                        if (!isApple && !isAndroid) AdvancedSection(draft = draft, createVm = createVm)
+                        if (isApple || isAndroid) {
+                            Text(
+                                "iPhone / Android 机型没有高级启动选项：显示与启动方式由平台固定。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }

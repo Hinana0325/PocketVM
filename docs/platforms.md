@@ -60,6 +60,26 @@ zygote（根因是 GPT `PARTNAME` 与 fstab 的 `vdaN` 对不上，用
 
 Wear OS 方面见下文专节。
 
+## Linux（AVF 加速，pKVM 硬件虚拟化）
+
+「新建虚拟机 → 平台 → Linux（AVF 加速）」走 Android 官方 Virtualization Framework（pKVM + crosvm），只支持 **ARM64 Linux 自定义内核**，**不能跑 Windows**（Windows 仍走 QEMU 的 UEFI 平台）。实现见 `runtime/avf/` 与 `AvfAssets.kt`；当前 main 未发版、**真机未验证**。
+
+- **设备前提**：Android 14+（API 34）；系统声明 `android.software.virtualization_framework`；`VirtualMachineManager.getCapabilities()` 含非保护型能力位（只支持 protected VM 的设备无法加载自定义内核）。
+- **开发态权限**：第三方 APK 需 adb 一次性授予（Shizuku 的 rish 同样可用；卸载重装后需重授）：
+  ```
+  adb shell pm grant dev.pocketvm android.permission.MANAGE_VIRTUAL_MACHINE
+  adb shell pm grant dev.pocketvm android.permission.USE_CUSTOM_VIRTUAL_MACHINE
+  ```
+  正式包（非 `.debug` 后缀）包名是 `dev.pocketvm`；侧载调试包按实际包名替换。环境页「能力检查」的 AVF 项会显示当前缺哪一项并给出命令。
+- **启动资源**（编辑页 / 向导第 1 步「AVF 启动资源」按 VM 导入到 `vms/<id>/avf/`，不进 APK）：
+  - 内核（必需）：raw ARM64 Linux `Image`，或 gzip 压缩的 `vmlinuz` / `Image.gz`；启动前自动解压为 `kernel.raw` 并校验偏移 0x38 的 `ARM\x64` 魔数。
+  - initrd（可选）：`initramfs`；多数发行版需要。
+  - rootfs 磁盘（可选）：raw 镜像，作为可写 virtio-blk（`/dev/vda`）挂给客户机。
+  - 额外内核命令行（追加，≤1024 字符，如 `root=/dev/vda rw`）与 virtio-net 开关。
+- **自动附加命令行**：`console=hvc0 earlycon keep_bootcon ignore_loglevel mitigations=off arm64.nompam`；多核时追加 `nr_cpus=N`。注意 `setCpuTopology` 只能选 1 核或 MATCH_HOST（克隆宿主大小核拓扑，部分 SoC 可能早启动复位），精确 vCPU 数的 AIDL 改写未实现，目前靠 `nr_cpus` 兜底。
+- **交互与观测**：没有 QEMU/QMP/VNC/SSH。串口 hvc0 输出泵进 `run-<id>.serial.log`，控制台只显示「控制台（串口终端）」与「性能」两个 Tab（性能页暂无数据）；输入经 `getConsoleInput()` 写回客户机。停止调用 `VirtualMachine.stop()` 并等回调，超时强制收尾。
+- **风险与限制**：依赖 @SystemApi 反射（`HiddenApiBypass 6.1` 在 Application.onCreate 放开 `android.system.virtualmachine` / `android.system.virtualizationservice` 隐藏 API 例外）；不同厂商 AVF 版本可能缺少自定义镜像/网络/GPU 配置 API，失败会以中文原因显示在状态与日志里。
+
 ## iOS（iPhone 11）
 
 走第二个执行层 ChefKiss Inferno（QEMU 10.0.2 fork）的 `t8030` 机型，直接加载

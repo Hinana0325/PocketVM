@@ -87,6 +87,8 @@ fun VmDetailScreen(
                         "已导入的 iOS 资源（含 25 GB 系统盘镜像）与全部日志都会被删除，无法恢复。"
                     } else if (vm.platform == VmPlatform.ANDROID_ARM64) {
                         "已导入的 Android 磁盘镜像与全部日志都会被删除，无法恢复。"
+                    } else if (vm.platform == VmPlatform.AVF_ARM64) {
+                        "已导入的 AVF 内核 / initrd / rootfs 与全部日志都会被删除，无法恢复。"
                     } else {
                         "虚拟磁盘（已用 ${(state.diskUsage[vm.id] ?: 0L) / (1024 * 1024)} MB）、" +
                             "UEFI 变量存储、已安装的系统与全部日志都会被删除，无法恢复。"
@@ -109,10 +111,13 @@ fun VmDetailScreen(
             onDismissRequest = { confirmClone = false },
             title = { Text("复制「${vm.name}」？") },
             text = {
-                Text(
+                if (vm.platform == VmPlatform.AVF_ARM64) {
+                    "会生成一台新虚拟机（名称自动加「副本」），复制配置与导入的 AVF 内核 / initrd / rootfs；" +
+                        "源虚拟机的运行历史不复制。"
+                } else {
                     "会生成一台新虚拟机（名称自动加「副本」），复制系统盘、UEFI 变量与 TPM 状态；" +
-                        "磁盘转换可能需要几分钟，期间请不要退出。源虚拟机的运行历史与快照不复制。",
-                )
+                        "磁盘转换可能需要几分钟，期间请不要退出。源虚拟机的运行历史与快照不复制。"
+                }
             },
             confirmButton = {
                 TextButton(onClick = { confirmClone = false; onClone() }) { Text("复制") }
@@ -140,7 +145,9 @@ fun VmDetailScreen(
                 KeyValueRow(
                     "状态",
                     when (runtime) {
-                        is VmRuntimeState.Running -> "运行中 · PID ${runtime.pid}"
+                        is VmRuntimeState.Running ->
+                            if (vm.platform == VmPlatform.AVF_ARM64) "运行中 · AVF（pKVM）"
+                            else "运行中 · PID ${runtime.pid}"
                         is VmRuntimeState.Preparing -> "启动中"
                         is VmRuntimeState.Stopping -> "正在关机"
                         is VmRuntimeState.Exited -> "已退出 (exit=${runtime.exitCode})"
@@ -150,7 +157,9 @@ fun VmDetailScreen(
                 )
                 KeyValueRow("CPU", "${vm.cpuCores} vCPU")
                 KeyValueRow("内存", "${vm.memoryMb} MB")
-                if (vm.platform != VmPlatform.APPLE_T8030 && vm.platform != VmPlatform.ANDROID_ARM64) {
+                if (vm.platform != VmPlatform.APPLE_T8030 && vm.platform != VmPlatform.ANDROID_ARM64 &&
+                    vm.platform != VmPlatform.AVF_ARM64
+                ) {
                     KeyValueRow("磁盘", "${vm.diskSizeGb} GB（已用 ${(state.diskUsage[vm.id] ?: 0L) / (1024 * 1024)} MB）")
                 }
                 KeyValueRow("创建时间", DiagnosticsFormat.formatDateTime(vm.createdAtEpochMs))
@@ -241,7 +250,9 @@ fun VmDetailScreen(
             }
 
             SectionCard(title = "虚拟机信息", subtitle = "完整配置（只读），改配置请点上方「配置」") {
-                if (vm.platform != VmPlatform.APPLE_T8030 && vm.platform != VmPlatform.ANDROID_ARM64) {
+                if (vm.platform != VmPlatform.APPLE_T8030 && vm.platform != VmPlatform.ANDROID_ARM64 &&
+                    vm.platform != VmPlatform.AVF_ARM64
+                ) {
                     KeyValueRow("安装介质", vm.isoPath?.substringAfterLast('/') ?: "无")
                     KeyValueRow("驱动盘", vm.driverIsoPath?.substringAfterLast('/') ?: "无")
                     KeyValueRow("固件", vm.firmwareCodePath?.substringAfterLast('/') ?: "内置")
@@ -256,22 +267,28 @@ fun VmDetailScreen(
                     val sizeMb = (state.androidDisks[vm.id] ?: 0L) / (1024 * 1024)
                     KeyValueRow("磁盘镜像", if (sizeMb > 0) "$sizeMb MB（${state.androidFormats[vm.id] ?: "raw"}）" else "未导入")
                 }
-                KeyValueRow("显示设备", vm.displayDevice.label)
-                KeyValueRow("VNC 端口", "${vm.vncPort}（仅本机）")
-                KeyValueRow(
-                    "启动模式",
-                    when (vm.launchMode) {
-                        LaunchMode.AUTO -> "自动（标准 → 兼容 → 最小）"
-                        LaunchMode.STANDARD -> "标准"
-                        LaunchMode.COMPAT -> "兼容"
-                        LaunchMode.MINIMAL -> "最小"
-                    },
-                )
-                if (vm.portForwards.isNotEmpty()) {
+                if (vm.platform == VmPlatform.AVF_ARM64) {
+                    KeyValueRow("AVF 串口", "hvc0（控制面「控制台」Tab）")
+                    KeyValueRow("AVF 网络", if (vm.avfNetwork) "virtio-net 开" else "关")
+                    KeyValueRow("内核命令行", vm.avfCmdline.ifBlank { "默认（console=hvc0 earlycon…）" })
+                } else {
+                    KeyValueRow("显示设备", vm.displayDevice.label)
+                    KeyValueRow("VNC 端口", "${vm.vncPort}（仅本机）")
                     KeyValueRow(
-                        "端口转发",
-                        vm.portForwards.joinToString("、") { "${it.hostPort}→${it.guestPort}" },
+                        "启动模式",
+                        when (vm.launchMode) {
+                            LaunchMode.AUTO -> "自动（标准 → 兼容 → 最小）"
+                            LaunchMode.STANDARD -> "标准"
+                            LaunchMode.COMPAT -> "兼容"
+                            LaunchMode.MINIMAL -> "最小"
+                        },
                     )
+                    if (vm.portForwards.isNotEmpty()) {
+                        KeyValueRow(
+                            "端口转发",
+                            vm.portForwards.joinToString("、") { "${it.hostPort}→${it.guestPort}" },
+                        )
+                    }
                 }
             }
 

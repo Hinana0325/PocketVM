@@ -18,11 +18,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import dev.pocketvm.data.ThemeMode
 import dev.pocketvm.runtime.CapabilityProbe
 import dev.pocketvm.runtime.ProbeItem
 import dev.pocketvm.runtime.ProbeSeverity
 import dev.pocketvm.runtime.ProbeStatus
+import dev.pocketvm.runtime.avf.AvfProbe
 import dev.pocketvm.ui.icons.PocketVmIcons
 import dev.pocketvm.ui.theme.PocketTokens
 
@@ -43,7 +45,7 @@ fun EnvironmentScreen(
         item {
             HeroHeader(
                 title = "执行环境",
-                subtitle = "QEMU 执行层 · 固件 · 设备能力",
+                subtitle = "QEMU / AVF 执行层 · 固件 · 设备能力",
                 trailing = {
                     StatusChip(
                         text = if (state.env?.ready == true) "已就绪" else "未就绪",
@@ -97,6 +99,8 @@ fun EnvironmentScreen(
         item {
             // iDroid #3：能力探针保真。必填（执行层）失败才拦启动，内存警告只提示降级。
             val env = state.env
+            val context = LocalContext.current
+            val avfReadiness = remember(state.env) { AvfProbe.check(context) }
             val report = CapabilityProbe.environmentReport(
                 deviceMemoryMb = state.deviceMemoryMb,
                 executorReady = env?.ready,
@@ -107,6 +111,7 @@ fun EnvironmentScreen(
                     else -> env.detail ?: env.binaryPath ?: "执行层不可用"
                 },
                 vms = state.vms.map { it.name to it.memoryMb },
+                avf = avfReadiness,
             )
             SectionCard(
                 title = "能力检查",

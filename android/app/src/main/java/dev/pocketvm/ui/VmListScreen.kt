@@ -230,6 +230,8 @@ fun VmListScreen(
                         "已导入的 iOS 资源（含 25 GB 系统盘镜像）与全部日志都会被删除，无法恢复。"
                     } else if (vm.platform == VmPlatform.ANDROID_ARM64) {
                         "已导入的 Android 磁盘镜像与全部日志都会被删除，无法恢复。"
+                    } else if (vm.platform == VmPlatform.AVF_ARM64) {
+                        "已导入的 AVF 内核 / initrd / rootfs 与全部日志都会被删除，无法恢复。"
                     } else {
                         "虚拟磁盘（已用 ${(state.diskUsage[vm.id] ?: 0L) / (1024 * 1024)} MB）、" +
                             "UEFI 变量存储、已安装的系统与全部日志都会被删除，无法恢复。"
@@ -464,6 +466,7 @@ private fun VmCard(
     val otherRunning = runningId != null && !isRunning
     val isApple = vm.platform == VmPlatform.APPLE_T8030
     val isAndroid = vm.platform == VmPlatform.ANDROID_ARM64
+    val isAvf = vm.platform == VmPlatform.AVF_ARM64
 
     val accent: Color = when {
         isRunning -> Success
@@ -525,6 +528,7 @@ private fun VmCard(
                             SpecChip(
                                 when {
                                     isApple -> "iPhone 11"
+                                    isAvf -> "AVF"
                                     else -> "ARM64"
                                 },
                             )
@@ -533,6 +537,7 @@ private fun VmCard(
                             when {
                                 isApple -> "iPhone 11（t8030）· iOS"
                                 isAndroid -> "Android（ARM64）· UEFI 磁盘镜像"
+                                isAvf -> "Linux（AVF 加速）· pKVM 硬件虚拟化 · 串口 hvc0"
                                 else -> vm.isoPath?.substringAfterLast('/') ?: "未挂载安装介质"
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -543,7 +548,7 @@ private fun VmCard(
                     }
                     StatusChip(
                         text = when {
-                            isRunning -> "运行中 :${vm.vncPort}"
+                            isRunning -> if (isAvf) "运行中" else "运行中 :${vm.vncPort}"
                             isPreparing -> (runtime as VmRuntimeState.Preparing).step
                             isStopping -> "停止中"
                             failure != null -> "启动失败"
@@ -597,20 +602,21 @@ private fun VmCard(
                                     } else {
                                         "未导入磁盘镜像"
                                     }
+                                    isAvf -> "内核 / rootfs"
                                     else -> "${vm.diskSizeGb} GB ${vm.storageController.name.lowercase()}"
                                 },
                                 modifier = Modifier.weight(1f),
                             )
                             SpecCell(
                                 label = "显示",
-                                value = "${vm.displayDevice.label} · VNC",
+                                value = if (isAvf) "串口 hvc0" else "${vm.displayDevice.label} · VNC",
                                 modifier = Modifier.weight(1f),
                             )
                         }
                     }
                 }
 
-                if (!isApple && !isAndroid) {
+                if (!isApple && !isAndroid && !isAvf) {
                     UsageBar(usedBytes = usedBytes, totalGb = vm.diskSizeGb)
                 }
 
@@ -641,6 +647,8 @@ private fun VmCard(
                         }
                     } else if (isAndroid) {
                         if (androidDiskBytes > 0) "磁盘镜像：已导入 $androidDiskFormat · ${androidDiskBytes / (1024 * 1024)} MB" else "磁盘镜像：未导入"
+                    } else if (isAvf) {
+                        "AVF（pKVM）· 串口 hvc0 · " + if (vm.avfNetwork) "virtio-net 开" else "网络关"
                     } else {
                         "光驱 ${vm.cdTransport.label} · 固件 ${vm.firmwareCodePath?.substringAfterLast('/') ?: "内置"}" +
                             " · ${vm.launchMode.name.lowercase()}"

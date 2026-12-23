@@ -361,7 +361,9 @@ class VmViewModel @Inject constructor(
             }
             val message = when (outcome) {
                 is LaunchOutcome.Started -> {
-                    buildString {
+                    if (vm.platform == VmPlatform.AVF_ARM64) {
+                        "AVF 虚拟机已启动（pKVM 硬件加速），在「控制台」Tab 查看串口终端"
+                    } else buildString {
                         if (outcome.failed.isEmpty()) {
                             append("QEMU 已启动（${outcome.profile.label}），固件画面就绪后连接 VNC")
                         } else {

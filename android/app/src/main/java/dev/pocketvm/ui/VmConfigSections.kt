@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import dev.pocketvm.core.config.Issue
@@ -46,7 +47,10 @@ import dev.pocketvm.core.model.VncAccess
 import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.core.model.VmPlatform
 import dev.pocketvm.runtime.AppleRestore
+import dev.pocketvm.runtime.avf.AvfKernel
+import dev.pocketvm.runtime.avf.AvfProbe
 import dev.pocketvm.storage.AppleAssets
+import dev.pocketvm.ui.icons.PocketVmIcons
 import dev.pocketvm.ui.theme.MonoTextStyle
 import dev.pocketvm.ui.theme.PocketTokens
 import java.io.File
@@ -108,9 +112,10 @@ fun HostSection(state: UiState) {
 fun IdentitySection(draft: VmConfig, createVm: CreateVmViewModel) {
     val isApple = draft.platform == VmPlatform.APPLE_T8030
     val isAndroid = draft.platform == VmPlatform.ANDROID_ARM64
+    val isAvf = draft.platform == VmPlatform.AVF_ARM64
     SectionCard(
         title = "虚拟机标识与平台",
-        subtitle = "平台决定用哪个执行层；三种机型的配置项互不影响",
+        subtitle = "平台决定用哪个执行层；四种机型的配置项互不影响",
     ) {
         OutlinedTextField(
             value = draft.name,
@@ -129,6 +134,8 @@ fun IdentitySection(draft: VmConfig, createVm: CreateVmViewModel) {
                         "Inferno t8030 机型，模拟 iPhone 11（A13），加载 iOS 还原包资源"
                     VmPlatform.ANDROID_ARM64 ->
                         "UEFI + virtio-gpu，从导入的完整磁盘镜像启动，内存不低于 4 GB"
+                    VmPlatform.AVF_ARM64 ->
+                        "Android 官方 AVF（pKVM + crosvm）硬件虚拟化，跑自定义 ARM64 Linux 内核，串口终端交互"
                 }
                 if (draft.platform == platform) {
                     Button(onClick = { }, modifier = Modifier.fillMaxWidth()) {
@@ -163,6 +170,14 @@ fun IdentitySection(draft: VmConfig, createVm: CreateVmViewModel) {
         if (isAndroid) {
             Text(
                 "Android 机型：显示固定为 virtio-gpu、从磁盘启动（不从光盘引导）、内存不低于 4096 MB。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (isAvf) {
+            Text(
+                "AVF 机型：设备需支持 AVF（pKVM）并授予两个开发态权限；只跑 ARM64 Linux 内核，" +
+                    "不能跑 Windows；需要导入内核（initrd / rootfs 可选）。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -604,9 +619,14 @@ fun DriverIsoSection(draft: VmConfig, state: UiState, createVm: CreateVmViewMode
 fun HardwareSection(draft: VmConfig, state: UiState, createVm: CreateVmViewModel) {
     val isApple = draft.platform == VmPlatform.APPLE_T8030
     val isAndroid = draft.platform == VmPlatform.ANDROID_ARM64
+    val isAvf = draft.platform == VmPlatform.AVF_ARM64
     SectionCard(
         title = "硬件资源分配",
-        subtitle = "TCG 下每多一个 vCPU / 每多 1 GB 内存，都是实打实的宿主开销",
+        subtitle = if (isAvf) {
+            "AVF 走 pKVM 硬件虚拟化，仍受宿主机内存上限约束：不要给客户机分配超过设备可用内存的额度"
+        } else {
+            "TCG 下每多一个 vCPU / 每多 1 GB 内存，都是实打实的宿主开销"
+        },
     ) {
         SliderRow(
             label = "CPU 核心",
@@ -667,7 +687,7 @@ fun HardwareSection(draft: VmConfig, state: UiState, createVm: CreateVmViewModel
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (!isApple && !isAndroid) {
+        if (!isApple && !isAndroid && !isAvf) {
             SliderRow(
                 label = "磁盘容量",
                 value = draft.diskSizeGb.toFloat(),
@@ -1159,6 +1179,7 @@ fun ArgvSection(argv: List<String>) {
 fun DraftSummaryChips(draft: VmConfig) {
     val isApple = draft.platform == VmPlatform.APPLE_T8030
     val isAndroid = draft.platform == VmPlatform.ANDROID_ARM64
+    val isAvf = draft.platform == VmPlatform.AVF_ARM64
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
@@ -1166,7 +1187,11 @@ fun DraftSummaryChips(draft: VmConfig) {
         SpecChip(draft.platform.label)
         SpecChip("${draft.cpuCores} vCPU")
         SpecChip("${draft.memoryMb} MB")
-        if (!isApple && !isAndroid) {
+        if (isAvf) {
+            SpecChip(if (draft.avfNetwork) "AVF 网络开" else "AVF 网络关")
+            SpecChip("串口 hvc0")
+        }
+        if (!isApple && !isAndroid && !isAvf) {
             SpecChip("${draft.diskSizeGb} GB")
             SpecChip(draft.displayDevice.label)
             SpecChip(
@@ -1245,4 +1270,176 @@ fun <T> ChoiceRow(
             }
         }
     }
+}
+
+// ---- 3d. AVF 启动资源（仅 AVF 平台） ----
+
+/**
+ * AVF（pKVM）客户机的启动资源：内核 / initrd / rootfs 磁盘按 VM 导入，
+ * 另含内核附加命令行与网络开关。设备能力与授权命令也在卡片里如实显示。
+ */
+@Composable
+fun AvfSection(draft: VmConfig, createVm: CreateVmViewModel, avfVm: AvfViewModel = hiltViewModel()) {
+    val context = LocalContext.current
+    val readiness = remember { AvfProbe.check(context) }
+    LaunchedEffect(draft.id) { avfVm.attach(draft.id) }
+    val st by avfVm.state.collectAsState()
+
+    val kernelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri?.let { avfVm.import(AvfViewModel.AssetKind.KERNEL, it) }
+    }
+    val initrdPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri?.let { avfVm.import(AvfViewModel.AssetKind.INITRD, it) }
+    }
+    val rootPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri?.let { avfVm.import(AvfViewModel.AssetKind.ROOT_DISK, it) }
+    }
+
+    SectionCard(
+        title = "AVF 启动资源",
+        subtitle = "按 VM 存在应用私有目录（vms/<id>/avf/），不进 APK，也不进仓库",
+        icon = PocketVmIcons.Storage,
+    ) {
+        val blocker = readiness.blocker
+        Text(
+            if (blocker == null) "设备 AVF 检查：${readiness.summary}"
+            else "设备 AVF 检查：${blocker.message}",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (blocker == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        )
+        if (blocker != null) {
+            Text(
+                blocker.hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        val status = st.status
+        val kernelSize = status.kernelBytes
+        val kernelText = if (kernelSize > 0) {
+            "已导入 ${formatAvfSize(kernelSize)} · " + when (status.kernelKind) {
+                AvfKernel.Kind.ARM64_IMAGE -> "ARM64 Image"
+                AvfKernel.Kind.GZIP -> "gzip 压缩，启动前自动解压"
+                else -> "内容不是 ARM64 Linux 内核，请重新导入"
+            }
+        } else {
+            "尚未导入 · ${AvfViewModel.AssetKind.KERNEL.hint}"
+        }
+        AvfAssetRow(
+            title = "内核（必需）",
+            detail = kernelText,
+            ok = status.kernelKind == AvfKernel.Kind.ARM64_IMAGE || status.kernelKind == AvfKernel.Kind.GZIP,
+            busy = st.busy,
+            action = "导入内核",
+            onPick = { kernelPicker.launch(arrayOf("*/*")) },
+        )
+        AvfAssetRow(
+            title = "initrd（可选）",
+            detail = if (status.initrdBytes > 0) "已导入 ${formatAvfSize(status.initrdBytes)}"
+            else "尚未导入 · ${AvfViewModel.AssetKind.INITRD.hint}",
+            ok = status.initrdBytes > 0,
+            busy = st.busy,
+            action = "导入 initrd",
+            onPick = { initrdPicker.launch(arrayOf("*/*")) },
+        )
+        AvfAssetRow(
+            title = "rootfs 磁盘（可选）",
+            detail = if (status.rootDiskBytes > 0) "已导入 ${formatAvfSize(status.rootDiskBytes)}"
+            else "尚未导入 · ${AvfViewModel.AssetKind.ROOT_DISK.hint}",
+            ok = status.rootDiskBytes > 0,
+            busy = st.busy,
+            action = "导入磁盘",
+            onPick = { rootPicker.launch(arrayOf("*/*")) },
+        )
+
+        st.progress?.let { progress ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
+                LinearProgressIndicator(modifier = Modifier.weight(1f))
+                Text(progress, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        st.notice?.let { notice ->
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
+                Text(
+                    notice,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (notice.startsWith("导入失败") || notice.contains("不是 ARM64")) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = avfVm::clearNotice) { Text("知道了") }
+            }
+        }
+
+        OutlinedTextField(
+            value = draft.avfCmdline,
+            onValueChange = { text -> createVm.updateDraft { it.copy(avfCmdline = text.take(1024)) } },
+            label = { Text("内核命令行（追加）") },
+            placeholder = { Text("如 root=/dev/vda rw") },
+            supportingText = { Text("自动附加 console=hvc0 earlycon keep_bootcon；多核时追加 nr_cpus=N") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("给客户机挂 virtio-net", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "关闭后客户机没有网络设备；设备缺少 AVF 网络特性时启动器会自动跳过",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = draft.avfNetwork,
+                onCheckedChange = { on -> createVm.updateDraft { it.copy(avfNetwork = on) } },
+            )
+        }
+        Text(
+            "第三方 APK 首次使用需一次性授权（卸载重装后需重授）：\n" +
+                "adb shell pm grant ${context.packageName} android.permission.MANAGE_VIRTUAL_MACHINE\n" +
+                "adb shell pm grant ${context.packageName} android.permission.USE_CUSTOM_VIRTUAL_MACHINE",
+            style = MonoTextStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun AvfAssetRow(
+    title: String,
+    detail: String,
+    ok: Boolean,
+    busy: Boolean,
+    action: String,
+    onPick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        OutlinedButton(onClick = onPick, enabled = !busy) { Text(action) }
+    }
+}
+
+private fun formatAvfSize(bytes: Long): String = when {
+    bytes >= 1L shl 30 -> "%.2f GB".format(bytes / (1L shl 30).toDouble())
+    bytes >= 1L shl 20 -> "%.1f MB".format(bytes / (1L shl 20).toDouble())
+    bytes >= 1L shl 10 -> "%.1f KB".format(bytes / (1L shl 10).toDouble())
+    else -> "$bytes B"
 }

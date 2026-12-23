@@ -23,6 +23,8 @@ import dev.pocketvm.core.model.DisplayDevice
 import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.core.model.VmPlatform
 import dev.pocketvm.core.model.VncAccess
+import dev.pocketvm.runtime.avf.AvfAssets
+import dev.pocketvm.runtime.avf.AvfKernel
 import dev.pocketvm.storage.AppleAssets
 import dev.pocketvm.storage.Qcow2Creator
 import kotlinx.coroutines.CancellationException
@@ -202,10 +204,12 @@ class CreateVmViewModel @AssistedInject constructor(
         if (draft.platform == platform) return@updateDraft draft
         val apple = platform == VmPlatform.APPLE_T8030
         val android = platform == VmPlatform.ANDROID_ARM64
+        val avf = platform == VmPlatform.AVF_ARM64
         val defaultName = draft.name.isBlank() || draft.name == VmConfig.DEFAULT_NAME
         val name = when {
             apple && defaultName -> "iPhone 11"
             android && defaultName -> "Android"
+            avf && defaultName -> "Linux (AVF)"
             else -> draft.name
         }
         // t8030 在 TCG 下每多一个 vCPU/GB 都是实打实的宿主内存与线程开销；
@@ -218,12 +222,14 @@ class CreateVmViewModel @AssistedInject constructor(
             memoryMb = when {
                 apple -> draft.memoryMb.coerceAtMost(3072)
                 android -> draft.memoryMb.coerceAtLeast(4096)
+                avf -> draft.memoryMb.coerceIn(1024, 8192)
                 else -> draft.memoryMb
             },
             displayDevice = if (android) DisplayDevice.VIRTIO_GPU else draft.displayDevice,
-            bootFromCd = if (android) false else draft.bootFromCd,
-            isoPath = if (android) null else draft.isoPath,
-            driverIsoPath = if (android) null else draft.driverIsoPath,
+            // AVF 客户机没有 UEFI 固件 / 光驱 / 安装 ISO：启动只靠导入的内核三件套。
+            bootFromCd = if (android || avf) false else draft.bootFromCd,
+            isoPath = if (android || avf) null else draft.isoPath,
+            driverIsoPath = if (android || avf) null else draft.driverIsoPath,
         )
     }
 
@@ -334,6 +340,56 @@ class CreateVmViewModel @AssistedInject constructor(
                 if (_draft.value.draft == config || _draft.value.draft == null) {
                     _draft.update { it.copy(issues = issues) }
                     vm.setAppleStatus(config.id, status)
+                }
+            }
+            return
+        }
+        // AVF 平台：只校验导入的启动资源（内核必须存在且是 ARM64 Image / gzip），没有固件/ISO/qcow2。
+        if (config.platform == VmPlatform.AVF_ARM64) {
+            viewModelScope.launch {
+                val status = withContext(Dispatchers.IO) { AvfAssets.status(layout, config.id) }
+                val issues = buildList {
+                    when (status.kernelKind) {
+                        AvfKernel.Kind.MISSING -> add(
+                            Issue(
+                                Severity.ERROR,
+                                "AVF_KERNEL_MISSING",
+                                "还没有导入 ARM64 Linux 内核。请在「AVF 启动资源」点「导入内核」" +
+                                    "（ARM64 Image 或 gzip 压缩的 vmlinuz / Image.gz）。",
+                            ),
+                        )
+                        AvfKernel.Kind.UNKNOWN -> add(
+                            Issue(
+                                Severity.ERROR,
+                                "AVF_KERNEL_INVALID",
+                                "导入的内核不是 ARM64 Linux 内核（既不是 raw Image，也不是 gzip 压缩的 vmlinuz）。" +
+                                    "请重新导入 arm64 内核文件。",
+                            ),
+                        )
+                        else -> Unit
+                    }
+                    if (config.memoryMb < 1024) {
+                        add(
+                            Issue(
+                                Severity.WARNING,
+                                "AVF_MEMORY_LOW",
+                                "内存低于 1 GB 时多数 Linux 发行版无法启动，建议至少 1024 MB。",
+                            ),
+                        )
+                    }
+                    if (status.initrdBytes == 0L && status.rootDiskBytes == 0L) {
+                        add(
+                            Issue(
+                                Severity.WARNING,
+                                "AVF_BOOT_MEDIA_EMPTY",
+                                "还没有导入 initrd 和 rootfs 磁盘：内核能启动并输出串口日志，" +
+                                    "但没有根文件系统可用。",
+                            ),
+                        )
+                    }
+                }
+                if (_draft.value.draft == config) {
+                    _draft.update { it.copy(issues = issues) }
                 }
             }
             return

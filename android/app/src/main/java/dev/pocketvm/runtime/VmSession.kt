@@ -37,6 +37,7 @@ import dev.pocketvm.diagnostics.VmMetricsSampler
 import dev.pocketvm.diagnostics.VncBannerProbe
 import dev.pocketvm.diagnostics.WatchdogDetector
 import dev.pocketvm.diagnostics.WatchdogLog
+import dev.pocketvm.runtime.avf.AvfLaunchRunner
 import dev.pocketvm.storage.CheckOutcome
 import dev.pocketvm.storage.DiskProvisioner
 import dev.pocketvm.storage.DiskResult
@@ -97,6 +98,67 @@ class VmSession @Inject constructor(
     private val mutex = Mutex()
     private val serialWatcher = SerialRescueWatcher(scope) { publishStage(it) }
     private val liveSnapshots = LiveSnapshotController { qmp }
+
+    /**
+     * AVF（pKVM）执行层：与 QEMU 进程链路并行的一条分支（平台 AVF_ARM64）。
+     * 没有 QEMU 进程/QMP，只把状态、日志与串口流回写到 VmSession 的公共契约。
+     */
+    private val avfRunner: AvfLaunchRunner = AvfLaunchRunner(
+        appContext = appContext,
+        layout = layout,
+        manifests = manifests,
+        hooks = object : AvfLaunchRunner.Hooks {
+            override fun beginLaunch() {
+                stopRequested = false
+                bootStage = BootStage.FIRMWARE
+                currentManifest = null
+                currentLog = null
+            }
+
+            override fun preparing(vmId: String, label: String) {
+                _state.value = VmRuntimeState.Preparing(vmId, label)
+            }
+
+            override fun onRunning(manifest: RunManifest, logFile: File, startedAtEpochMs: Long) {
+                synchronized(stateLock) {
+                    currentManifest = manifest
+                    currentLog = logFile
+                    activeVmId = manifest.vmId
+                    qemuProcess = null
+                }
+                _metrics.value = null
+                _state.value = VmRuntimeState.Running(
+                    vmId = manifest.vmId,
+                    pid = 0,
+                    startedAtEpochMs = startedAtEpochMs,
+                    vncPort = 0,
+                    logPath = logFile.absolutePath,
+                    stage = BootStage.FIRMWARE,
+                )
+            }
+
+            override fun onExited(manifest: RunManifest, logFile: File, exitCode: Int, hint: String?) {
+                synchronized(stateLock) {
+                    currentManifest = manifest
+                    currentLog = logFile
+                    if (qemuProcess == null && activeVmId == manifest.vmId) activeVmId = null
+                }
+                _metrics.value = null
+                _state.value = VmRuntimeState.Exited(
+                    vmId = manifest.vmId,
+                    exitCode = exitCode,
+                    hint = hint,
+                    logPath = logFile.absolutePath,
+                )
+                VmKeepAliveService.stop(appContext)
+            }
+
+            override fun failed(vmId: String, message: String, hint: String?): LaunchOutcome =
+                this@VmSession.fail(vmId, message, hint)
+
+            override fun appVersion(): String = this@VmSession.appVersion()
+        },
+    )
 
     /** 只保护「进程/QMP 字段的赋值与清理」这一小段，不参与启动/停止的长时间锁。 */
     private val stateLock = Any()
@@ -196,7 +258,7 @@ class VmSession @Inject constructor(
     var preflightNote: String? = null
         private set
 
-    fun isRunning(): Boolean = qemuProcess?.isAlive == true
+    fun isRunning(): Boolean = qemuProcess?.isAlive == true || avfRunner.isRunning()
 
     /** vmId of the live VM, or null when nothing is running. */
     fun runningVmId(): String? = if (isRunning()) activeVmId else null
@@ -265,6 +327,9 @@ class VmSession @Inject constructor(
         // t8030 机器。分支放在这里而不是拆成两个入口，是为了让「同时只能跑一台」
         // 与状态机、QMP、监控、停止逻辑全部共用。
         if (config.platform == VmPlatform.APPLE_T8030) return@withLock startApple(config, sessionId)
+        // AVF（pKVM）是第三条链路：硬件虚拟化的自定义 Linux 客户机，
+        // 没有 QEMU 进程/QMP/VNC，状态与串口由 AvfLaunchRunner 回写。
+        if (config.platform == VmPlatform.AVF_ARM64) return@withLock avfRunner.start(config, sessionId)
         // Android 机型的系统盘来自用户导入的完整镜像。没有镜像时不能走磁盘置备
         // （那会创建一个空的 qcow2，启动后只会停在引导器），在这里提前拦下。
         if (config.platform == VmPlatform.ANDROID_ARM64) {
@@ -482,7 +547,20 @@ class VmSession @Inject constructor(
         // The mutex serializes with start(): calling stop while a launch is in
         // progress waits for it to settle instead of being silently swallowed.
         mutex.withLock {
-            val active = qemuProcess ?: return@withLock
+            val active = qemuProcess
+            if (active == null) {
+                // AVF 平台没有 QEMU 进程：停止走 VirtualMachine.stop()，等回调收尾。
+                if (activeVmId == vmId && avfRunner.isRunning()) {
+                    stopRequested = true
+                    runCatching { watchdog.stop() }
+                    stopPerformanceScheduler()
+                    _state.value = VmRuntimeState.Stopping(vmId)
+                    avfRunner.stop(vmId, graceMs)
+                    stopTpmSession()
+                    VmKeepAliveService.stop(appContext)
+                }
+                return@withLock
+            }
             val target = activeVmId
             if (vmId != target) {
                 // The console of a non-running VM must not kill somebody else's.
@@ -585,13 +663,14 @@ class VmSession @Inject constructor(
     }
 
     /** 串口终端是否已连上（QEMU 侧 socket 建立且 watcher 持有输出流）。 */
-    fun isSerialConnected(): Boolean = serialWatcher.isConnected()
+    fun isSerialConnected(): Boolean = avfRunner.isRunning() || serialWatcher.isConnected()
 
     /**
      * 控制台串口输入：直接写进客户机串口（Linux console=ttyAMA0 可用；
      * Windows 默认不消费串口，需自行开 EMS）。返回 false 表示串口未连接。
      */
-    fun serialSend(text: String): Boolean = serialWatcher.send(text)
+    fun serialSend(text: String): Boolean =
+        if (avfRunner.isRunning()) avfRunner.sendInput(text) else serialWatcher.send(text)
 
     /**
      * Periodically reports process health to the debug channel.

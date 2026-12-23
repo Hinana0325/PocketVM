@@ -124,6 +124,7 @@ fun ConsoleScreen(
     // 日志/串口是高频状态，单独收集：根 UiState 不再因每秒日志刷新而重组。
     val consoleLog by consoleLogFlow.collectAsStateWithLifecycle()
     val runtime = state.runtimes[vm.id] ?: VmRuntimeState.Idle
+    val isAvf = vm.platform == VmPlatform.AVF_ARM64
     val running = runtime is VmRuntimeState.Running
     val otherRunning = state.runtimes.entries
         .firstOrNull { it.key != vm.id && it.value is VmRuntimeState.Running }
@@ -187,6 +188,8 @@ fun ConsoleScreen(
             title = vm.name,
             subtitle = if (vm.platform == VmPlatform.APPLE_T8030) {
                 "${vm.cpuCores} vCPU · ${vm.memoryMb} MB · iPhone 11 · TCG"
+            } else if (isAvf) {
+                "${vm.cpuCores} vCPU · ${vm.memoryMb} MB · AVF（pKVM）"
             } else {
                 "${vm.cpuCores} vCPU · ${vm.memoryMb} MB · ${vm.diskSizeGb} GB · TCG"
             },
@@ -211,6 +214,21 @@ fun ConsoleScreen(
             selectedTabIndex = tab,
             containerColor = MaterialTheme.colorScheme.background,
         ) {
+            if (isAvf) {
+                // AVF 客户机没有 VNC 画面 / QMP / SSH：只有串口控制台与性能页。
+                Tab(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    icon = { Icon(PocketVmIcons.Terminal, contentDescription = null, modifier = Modifier.size(PocketTokens.Icon.sm)) },
+                    text = { Text("控制台") },
+                )
+                Tab(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    icon = { Icon(PocketVmIcons.Speed, contentDescription = null, modifier = Modifier.size(PocketTokens.Icon.sm)) },
+                    text = { Text("性能") },
+                )
+            } else {
             Tab(
                 selected = tab == 0,
                 onClick = { tab = 0 },
@@ -241,10 +259,13 @@ fun ConsoleScreen(
                 icon = { Icon(PocketVmIcons.Terminal, contentDescription = null, modifier = Modifier.size(PocketTokens.Icon.sm)) },
                 text = { Text("SSH") },
             )
+            }
         }
 
+        // AVF 的两个 Tab 复用现有的「日志（串口终端）」与「性能」页。
+        val shownTab = if (isAvf) (if (tab == 0) 2 else 3) else tab
         AnimatedContent(
-            targetState = tab,
+            targetState = shownTab,
             transitionSpec = {
                 (fadeIn(tween(PocketTokens.Motion.expandMs)) + scaleIn(initialScale = 0.98f))
                     .togetherWith(fadeOut(tween(PocketTokens.Motion.pageExitMs)))
@@ -303,6 +324,7 @@ fun ConsoleScreen(
                 onToggleArgv = { showArgv = !showArgv },
                 onToggleFollow = { followLog = !followLog },
                 onSerialSend = onSerialSend,
+                avf = isAvf,
             )
             3 -> PerformanceTab(
                 state = state,
@@ -1243,6 +1265,7 @@ private fun LogsTab(
     onToggleArgv: () -> Unit,
     onToggleFollow: () -> Unit,
     onSerialSend: (String, Boolean) -> Unit,
+    avf: Boolean = false,
 ) {
     var serialInput by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
@@ -1253,15 +1276,23 @@ private fun LogsTab(
     ) {
         item {
             SectionCard(
-                title = "固件输出（串口）",
-                subtitle = if (running) "UEFI 与引导程序的控制台，实时追加" else "未运行",
+                title = if (avf) "串口终端（hvc0）" else "固件输出（串口）",
+                subtitle = when {
+                    avf && running -> "内核与用户态串口输出，实时追加；在下方输入命令"
+                    avf -> "未运行"
+                    running -> "UEFI 与引导程序的控制台，实时追加"
+                    else -> "未运行"
+                },
             ) {
                 Text(
                     consoleLog.serial.ifBlank {
-                        if (running) {
-                            "（客户机还没有任何串口输出：固件仍在初始化，或启动项里没有可引导介质）"
-                        } else {
-                            "（未运行）"
+                        when {
+                            avf && running ->
+                                "（客户机还没有串口输出：内核仍在启动，或命令行里 console=hvc0 没生效）"
+                            avf -> "（未运行）"
+                            running ->
+                                "（客户机还没有任何串口输出：固件仍在初始化，或启动项里没有可引导介质）"
+                            else -> "（未运行）"
                         }
                     },
                     style = MonoTextStyle,
@@ -1276,7 +1307,12 @@ private fun LogsTab(
                     OutlinedTextField(
                         value = serialInput,
                         onValueChange = { serialInput = it.take(500) },
-                        label = { Text("串口输入（Linux: console=ttyAMA0；Windows 需开 EMS）") },
+                        label = {
+                            Text(
+                                if (avf) "发送到 hvc0（输入命令，如回车 / ls）"
+                                else "串口输入（Linux: console=ttyAMA0；Windows 需开 EMS）",
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1298,7 +1334,8 @@ private fun LogsTab(
             }
         }
 
-        item {
+        // AVF 没有 QEMU 进程输出：这一整块只属于 QEMU / Inferno 平台。
+        if (!avf) item {
             SectionCard(title = "QEMU 输出", subtitle = "stdout + stderr 合并，实时追加") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

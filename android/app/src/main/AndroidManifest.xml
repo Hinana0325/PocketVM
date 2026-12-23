@@ -12,6 +12,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- H4 缓解：诊断页「去设置电池无限制」按钮用的白名单申请。 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- AVF（Linux（AVF 加速）平台）：可选 feature，不要求所有设备都支持；
+         两个开发态权限需用 adb pm grant 授予（见环境页能力检查的授权提示）。 -->
+    <uses-feature android:name="android.software.virtualization_framework" android:required="false" />
+    <uses-permission android:name="android.permission.MANAGE_VIRTUAL_MACHINE" />
+    <uses-permission android:name="android.permission.USE_CUSTOM_VIRTUAL_MACHINE" />
 
     <application
         android:name=".PocketVmApp"
