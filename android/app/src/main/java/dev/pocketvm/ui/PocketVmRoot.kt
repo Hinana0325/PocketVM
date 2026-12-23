@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -22,6 +23,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -171,6 +173,26 @@ fun PocketVmRoot(
             context.startActivity(Intent.createChooser(shareIntent(context, file), "分享诊断包"))
         }
         vm.consumeShare()
+    }
+
+    // iDroid #7：诊断包先预览包含范围，用户确认后才打包分享。
+    state.diagnosticsPreview?.let { preview ->
+        AlertDialog(
+            onDismissRequest = { vm.dismissDiagnosticsPreview() },
+            title = { Text("分享诊断包前确认") },
+            text = {
+                Text(
+                    preview.render(),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.confirmExportDiagnostics() }) { Text("确认并分享") }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.dismissDiagnosticsPreview() }) { Text("取消") }
+            },
+        )
     }
 
     Box(modifier = Modifier.fillMaxSize()) {

@@ -99,6 +99,25 @@ class DiagnosticsExporter @Inject constructor(
         out
     }
 
+    /**
+     * 分享前先预览（iDroid #7）：按与 [export] 相同的范围列出候选条目，
+     * 交给 [DiagnosticsPreview.of] 过滤磁盘/密钥类后给用户确认。
+     */
+    fun preview(vmId: String, config: VmConfig? = null): DiagnosticsPreview {
+        val candidates = mutableListOf<Pair<String, Long>>()
+        candidates += "device.txt" to 0L
+        val vmDir = layout.vmDir(vmId)
+        candidates += "vm/config.json" to (config?.let { 0L } ?: File(vmDir, "config.json").length())
+        layout.agentFeedFile().takeIf { it.isFile }?.let {
+            candidates += "debug/${it.name}" to it.length()
+        }
+        val logs = layout.logDir(vmId).listFiles()
+            ?.sortedBy { it.name }
+            ?: emptyList()
+        logs.filter { it.isFile }.forEach { candidates += "vm/runs/${it.name}" to it.length() }
+        return DiagnosticsPreview.of(candidates)
+    }
+
     fun shareIntent(file: File): Intent {
         val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", file)
         return Intent(Intent.ACTION_SEND).apply {

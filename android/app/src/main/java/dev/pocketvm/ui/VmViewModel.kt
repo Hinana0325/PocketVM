@@ -107,6 +107,9 @@ data class UiState(
     val importing: ImportProgress? = null,
     val notice: String? = null,
     val shareFile: File? = null,
+    /** iDroid #7：诊断包先预览后分享；非 null 时弹确认框。 */
+    val diagnosticsPreview: dev.pocketvm.diagnostics.DiagnosticsPreview? = null,
+    val diagnosticsPreviewVmId: String? = null,
     val deviceMemoryMb: Long = 0,
     val freeSpaceMb: Long = 0,
     /** vmId -> bytes actually occupied by disk.qcow2 (thin provisioning reality check). */
@@ -625,6 +628,23 @@ class VmViewModel @Inject constructor(
     fun exportDiagnostics(vmId: String) {
         viewModelScope.launch {
             // P2：诊断包里的 config.json 写 Room 里的当前配置，不写磁盘旧文件。
+            val config = configRepository.load(vmId)
+            // iDroid #7：先给出包含范围预览，用户确认后才真正打包分享。
+            val preview = withContext(Dispatchers.IO) { sessions.previewDiagnostics(vmId, config) }
+            _ui.update { state ->
+                state.copy(diagnosticsPreview = preview, diagnosticsPreviewVmId = vmId)
+            }
+        }
+    }
+
+    fun dismissDiagnosticsPreview() = _ui.update {
+        it.copy(diagnosticsPreview = null, diagnosticsPreviewVmId = null)
+    }
+
+    fun confirmExportDiagnostics() {
+        val vmId = _ui.value.diagnosticsPreviewVmId ?: return
+        dismissDiagnosticsPreview()
+        viewModelScope.launch {
             val config = configRepository.load(vmId)
             val result = withContext(Dispatchers.IO) { sessions.exportDiagnostics(vmId, config) }
             _ui.update { state ->

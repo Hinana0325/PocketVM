@@ -9,6 +9,7 @@ import dev.pocketvm.runtime.EndpointIdentity
 import dev.pocketvm.runtime.FirmwareFiles
 import dev.pocketvm.runtime.LaunchRequest
 import dev.pocketvm.runtime.MemoryPressure
+import dev.pocketvm.runtime.ProbeStatus
 import dev.pocketvm.runtime.PressureAction
 import dev.pocketvm.runtime.PressureLevel
 import dev.pocketvm.runtime.PressureVm
@@ -356,6 +357,37 @@ class IdroidLearningsTest {
         val httpError = UpdateChecker.interpret(500, null, "0.11.4", null)
         assertFalse(httpError.notify)
         assertTrue(httpError.message!!.contains("HTTP 500"))
+    }
+
+    @Test
+    fun `capability probe report blocks on executor failure and warns on memory`() {
+        val blocked = CapabilityProbe.environmentReport(
+            deviceMemoryMb = 8192,
+            executorReady = false,
+            executorDetail = "exec 失败",
+            vms = listOf("Windows" to 4096),
+        )
+        assertTrue(blocked.blocked)
+        assertTrue(blocked.summary().startsWith("无法启动：执行层"))
+
+        val ok = CapabilityProbe.environmentReport(
+            deviceMemoryMb = 8192,
+            executorReady = true,
+            executorDetail = "QEMU 11.1.2",
+            vms = listOf("Windows" to 4096, "Linux" to 8192),
+        )
+        assertFalse(ok.blocked)
+        assertTrue(ok.summary().contains("1 项降级"))
+        assertTrue(ok.warnings.single().label.contains("Linux"))
+        assertEquals("memory:Linux", ok.warnings.single().id)
+
+        val unknown = CapabilityProbe.environmentReport(
+            deviceMemoryMb = 0,
+            executorReady = null,
+            executorDetail = "尚未检测",
+        )
+        assertFalse(unknown.blocked)
+        assertFalse(unknown.items.any { it.status == ProbeStatus.FAIL })
     }
 
 }

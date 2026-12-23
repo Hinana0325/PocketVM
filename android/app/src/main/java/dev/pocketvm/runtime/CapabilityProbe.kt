@@ -76,4 +76,29 @@ object CapabilityProbe {
     }
 
     fun report(items: List<ProbeItem>): ProbeReport = ProbeReport(items)
+
+    /**
+     * 把环境探测（执行层是否真能跑）与各 VM 的内存申请拼成一份报告：
+     * 执行层是必填（真测失败才拦），内存逐 VM 是警告（不硬拦、提示降级）。
+     */
+    fun environmentReport(
+        deviceMemoryMb: Long,
+        executorReady: Boolean?,
+        executorDetail: String,
+        vms: List<Pair<String, Int>> = emptyList(),
+    ): ProbeReport {
+        val items = mutableListOf<ProbeItem>()
+        items += executorItem(executorReady, executorDetail)
+        if (vms.isEmpty()) {
+            items += memoryItem(deviceMemoryMb, 0)
+        } else {
+            vms.forEach { (name, memoryMb) ->
+                items += memoryItem(deviceMemoryMb, memoryMb).copy(
+                    id = "memory:$name",
+                    label = "内存 · $name",
+                )
+            }
+        }
+        return report(items)
+    }
 }

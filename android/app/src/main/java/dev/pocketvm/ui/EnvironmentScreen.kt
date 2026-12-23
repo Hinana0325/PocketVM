@@ -16,8 +16,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import dev.pocketvm.data.ThemeMode
+import dev.pocketvm.runtime.CapabilityProbe
+import dev.pocketvm.runtime.ProbeItem
+import dev.pocketvm.runtime.ProbeSeverity
+import dev.pocketvm.runtime.ProbeStatus
 import dev.pocketvm.ui.icons.PocketVmIcons
 import dev.pocketvm.ui.theme.PocketTokens
 
@@ -90,6 +95,41 @@ fun EnvironmentScreen(
             }
         }
         item {
+            // iDroid #3：能力探针保真。必填（执行层）失败才拦启动，内存警告只提示降级。
+            val env = state.env
+            val report = CapabilityProbe.environmentReport(
+                deviceMemoryMb = state.deviceMemoryMb,
+                executorReady = env?.ready,
+                executorDetail = when {
+                    env == null -> "尚未检测，点上面的「重新检测」"
+                    env.ready -> listOfNotNull(env.version, env.binaryPath).joinToString(" · ")
+                        .ifEmpty { "执行层可用" }
+                    else -> env.detail ?: env.binaryPath ?: "执行层不可用"
+                },
+                vms = state.vms.map { it.name to it.memoryMb },
+            )
+            SectionCard(
+                title = "能力检查",
+                subtitle = "必填项失败会拦启动；警告只提示降级",
+                icon = PocketVmIcons.MonitorHeart,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
+                    Text(
+                        report.summary(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (report.blocked) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                    report.items.forEach { item ->
+                        ProbeRow(item)
+                    }
+                }
+            }
+        }
+        item {
             SectionCard(title = "它在测什么", subtitle = "P0 门槛：QEMU 真能执行，而不只是文件存在", icon = PocketVmIcons.MonitorHeart) {
                 Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm)) {
                     Text(
@@ -130,6 +170,46 @@ fun EnvironmentScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ProbeRow(item: ProbeItem) {
+    val (tone, statusText) = when {
+        item.severity == ProbeSeverity.REQUIRED && item.status == ProbeStatus.FAIL ->
+            Tone.Error to "必填失败"
+        item.severity == ProbeSeverity.REQUIRED && item.status == ProbeStatus.UNKNOWN ->
+            Tone.Idle to "未知"
+        item.severity == ProbeSeverity.REQUIRED && item.status == ProbeStatus.PASS ->
+            Tone.Ok to "通过"
+        item.status == ProbeStatus.FAIL -> Tone.Busy to "警告"
+        item.status == ProbeStatus.UNKNOWN -> Tone.Idle to "未知"
+        else -> Tone.Ok to "通过"
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.xxs)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
+        ) {
+            StatusChip(text = statusText, tone = tone)
+            Text(
+                item.label,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Text(
+            item.reason,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (item.fixHint.isNotEmpty()) {
+            Text(
+                "修复：${item.fixHint}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

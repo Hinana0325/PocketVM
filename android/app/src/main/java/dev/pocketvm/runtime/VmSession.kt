@@ -17,6 +17,8 @@ import dev.pocketvm.core.model.VmPlatform
 import dev.pocketvm.core.model.VmRuntimeState
 import dev.pocketvm.core.model.VncAccess
 import dev.pocketvm.diagnostics.AgentFeed
+import dev.pocketvm.diagnostics.DeathCause
+import dev.pocketvm.diagnostics.DeathClassifier
 import dev.pocketvm.diagnostics.DiagContract
 import dev.pocketvm.diagnostics.DiagEvent
 import dev.pocketvm.diagnostics.DiagSnapshot
@@ -645,6 +647,9 @@ class VmSession @Inject constructor(
     fun exportDiagnostics(vmId: String, config: VmConfig? = null): Result<File> =
         diagnostics.export(vmId, environmentSummary, config)
 
+    fun previewDiagnostics(vmId: String, config: VmConfig? = null): dev.pocketvm.diagnostics.DiagnosticsPreview =
+        diagnostics.preview(vmId, config)
+
     /**
      * Feeds the performance dashboard once a second.
      *
@@ -893,14 +898,29 @@ class VmSession @Inject constructor(
             "exitCode" to code,
             "signal" to signalName(code),
             "stoppedByUser" to stoppedByUser,
+            "deathCause" to DeathClassifier.classify(stoppedByUser, false, false, code).name,
             "logBytes" to logFile.length(),
             "sawStall" to sawStall,
         )
+        // iDroid #7：退出先按证据四分类（用户停止 / 宿主杀进程 / 客户机关机 / 未知），
+        // 再把死因与日志归因合并成上屏文案；UNKNOWN 不额外加噪音（保持原有 hint）。
+        val deathCause = DeathClassifier.classify(
+            userRequestedStop = stoppedByUser,
+            supervisorKilled = false,
+            guestPowerdownSeen = false,
+            exitCode = code,
+        )
+        val exitHint = when {
+            stoppedByUser -> "已由用户停止"
+            deathCause == DeathCause.UNKNOWN -> hint
+            hint == null -> deathCause.label
+            else -> "${deathCause.label}：$hint"
+        }
         if (ownsSession) {
             _state.value = VmRuntimeState.Exited(
                 vmId = manifest.vmId,
                 exitCode = code,
-                hint = if (stoppedByUser) "已由用户停止" else hint,
+                hint = exitHint,
                 logPath = logFile.absolutePath,
             )
         }

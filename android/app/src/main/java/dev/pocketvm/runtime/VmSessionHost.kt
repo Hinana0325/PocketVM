@@ -148,6 +148,9 @@ class VmSessionHost @Inject constructor(
     fun exportDiagnostics(vmId: String, config: VmConfig?): Result<java.io.File> =
         session(vmId).exportDiagnostics(vmId, config)
 
+    fun previewDiagnostics(vmId: String, config: VmConfig?): dev.pocketvm.diagnostics.DiagnosticsPreview =
+        session(vmId).previewDiagnostics(vmId, config)
+
     private fun sessionOrNull(vmId: String): VmSession? = sessions[vmId]
 
     private fun deviceMemoryMb(): Long = runCatching {
