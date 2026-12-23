@@ -10,6 +10,7 @@ VmViewModel ── 持有 UiState，不碰进程
 VmSession (runtime/) ── 唯一的进程所有者：预检 → 置备 → fork → 确认 → 监督
     ├─ QemuLaunchLadder  标准→兼容→最小降级循环、manifest/QMP 健康窗口
     ├─ SerialRescueWatcher 串口监听与 UEFI Shell 自动救援
+    ├─ BootDiagnosis     从串口终态句判「没东西可引导」（只认终态句，过程句仅归因）
     ├─ LiveSnapshotController savevm/loadvm
     ├─ VmWatchdogController 运行期 QMP/VNC/串口/线程采样
     ├─ QemuEnvironment   找到可执行文件并 *真的执行一次* 验证

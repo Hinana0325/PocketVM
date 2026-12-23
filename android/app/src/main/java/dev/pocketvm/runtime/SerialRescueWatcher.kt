@@ -2,6 +2,7 @@ package dev.pocketvm.runtime
 
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import dev.pocketvm.core.model.BootHint
 import dev.pocketvm.core.model.BootStage
 import dev.pocketvm.diagnostics.AgentFeed
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class SerialRescueWatcher(
     private val scope: CoroutineScope,
     private val publishStage: (BootStage) -> Unit,
+    private val onBootHint: (BootHint) -> Unit = {},
 ) {
 
     private var job: Job? = null
@@ -135,6 +137,7 @@ class SerialRescueWatcher(
         var shellStep = 0
         var bootPromptSeen = false
         var bootMenuSeen = false
+        var bootHintKey: String? = null
         var lastCommandAt = 0L
         var lastCdKeyAt = 0L
         var totalBytes = 0L
@@ -168,6 +171,18 @@ class SerialRescueWatcher(
                 // Anything at all on the console means firmware is executing,
                 // which is strictly more than "QEMU is up".
                 if (firstBytes) publishStage(BootStage.LOADING)
+
+                // 固件挨个试启动项全失败时，会在串口上说死话（No bootable option /
+                // 停在 Boot Manager）。那是「起不来」唯一的客观证据：QEMU 活着、
+                // 看门狗判 HEALTHY、VNC 却黑屏，从外面看和「正在慢加载」没差别。
+                // 只认终态句，过程句交给 BootDiagnosis 做归因。
+                val hint = BootDiagnosis.classify(serial)
+                if (hint != null && hint.key != bootHintKey) {
+                    bootHintKey = hint.key
+                    onBootHint(hint)
+                    AgentFeed.event("serial.boot_hint", "path" to path, "key" to hint.key)
+                    qemuLog?.let { appendLogMarker(it, "固件没有可引导设备：${hint.label}") }
+                }
 
                 val now = System.currentTimeMillis()
 

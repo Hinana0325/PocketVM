@@ -90,7 +90,7 @@
 - 文件/端口/进程工具函数
 
 #### 已完成切片（2026-11-19）
-- `runtime/SerialRescueWatcher.kt`：接管串口连接重试、CD 启动提示自动回车、启动设备菜单自动确认、UEFI Shell `map` + `fsN:\EFI\BOOT\BOOTAA64.EFI` 救援、串口日志与 AgentFeed 事件；对外只暴露 `start/stop/isConnected/isLive/send`。
+- `runtime/SerialRescueWatcher.kt`：接管串口连接重试、CD 启动提示自动回车、启动设备菜单自动确认、UEFI Shell `map` + `fsN:\EFI\BOOT\BOOTAA64.EFI` 救援、串口日志与 AgentFeed 事件；对外只暴露 `start/stop/isConnected/isLive/send`；另有一个 `onBootHint` 回调，把 `BootDiagnosis` 的结论交给 `VmSession` 上屏。
 - `runtime/LaunchOutcome.kt`：启动结果契约独立成文件，`VmSession` 不再自带 `LaunchOutcome` 定义。
 - `runtime/LiveSnapshotController.kt`：接管 `savevm/loadvm` 的 HMP 命令、300 秒超时、`loadvm` 后自动 `cont`，`VmSession` 的 `saveVmState/loadVmState` 只做委托。
 - `runtime/VmWatchdogController.kt`：接管每 5 秒的 QMP/VNC/串口/线程 CPU 采样、`run-<runId>.watchdog.jsonl`、异常窗口 `watchdog.window_open` / `window_close` / `error` 事件；`VmSession` 只保留 `DiagSnapshot`/`DiagEvent` 回调与 `watchdog.start/stop`。

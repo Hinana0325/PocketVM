@@ -710,12 +710,28 @@ private fun OverviewTab(
                 )
 
                 (runtime as? VmRuntimeState.Running)?.let { live ->
-                    KeyValueRow("引导阶段", live.stage.label)
-                    Text(
-                        live.stage.detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    // 固件说「没东西可引导」时，再显示「正在加载引导程序」就是自相
+                    // 矛盾：上面一句「还在加载」、下面一句「起不来」。停住就明说停住。
+                    val hint = live.bootHint
+                    KeyValueRow("引导阶段", if (hint == null) live.stage.label else "引导已停住")
+                    if (hint == null) {
+                        Text(
+                            live.stage.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            hint.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Text(
+                            hint.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
 
                 (runtime as? VmRuntimeState.Failed)?.let { failed ->

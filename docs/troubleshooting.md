@@ -37,14 +37,16 @@
 退出码：`137` 说明被系统 SIGKILL（内存压力、子进程上限或省电策略——见下节专章），
 `139` 是段错误，`132` 是 SIGILL（USB 存储栈，或 0.10.10 之前的 PAC 缺陷——见下）。
 
-## 卡在引导阶段（QEMU 活着、VNC 黑屏、状态停在「正在加载引导程序」）
+## 卡在引导阶段（QEMU 活着、VNC 不刷、停在那里不动）
 
-这时 QEMU 没崩，是固件自己停住了。看 `vm/runs/run-*.serial.log`（串口捕获，
-诊断包里自带），EDK2 会直说原因：
+这时 QEMU 没崩，是固件自己停住了。两种查法：App 的概览页会直接把结论打在
+「引导阶段」下面（`runtime/BootDiagnosis.kt` 从串口尾部认固件的终态句，命中就
+把阶段改成「引导已停住」并给出原因），或者在 `vm/runs/run-*.serial.log`（串口
+捕获，诊断包里自带）里对原文：
 
 | serial.log 里的行 | 含义 | 处置 |
 | --- | --- | --- |
-| `failed to start Boot0002 ...: Time out` | 从 USB CD 引导超时：固件等「Press any key to boot from CD」只有几秒，TCG 下按不到 | 在「安装介质提示」卡上点「发送 Enter」后立刻重试，或把 ISO 换挂到 virtio 光驱 |
+| `failed to start Boot0002 ...: Time out` | 从 USB CD 引导超时：固件等「Press any key to boot from CD」只有几秒，TCG 下按不到 | **这句提示只画在 VNC 画面、不进串口**，自动回车兜底救不到它；切到「画面」按 Enter 进 Boot Manager 挑设备，要重试安装盘得在提示刚出现的 5 秒内点画面 |
 | `failed to load Boot0003 ...: Not Found` | 虚拟盘里还没有可引导系统 | 先完成安装，或把镜像写入 `disk.qcow2` |
 | `No bootable option or device was found` | 上面两条的总结果：一个能引导的都没有 | 同上 |
 | `Press any key to enter the Boot Manager Menu` | 固件在等按键，不会再自己前进 | 发送 Enter，或在「画面」里点一下 |
@@ -52,7 +54,10 @@
 真机实例（小米 14 Pro，TCG 8 vCPU）：Windows 11 arm64 ISO 挂在 USB 存储上，
 `serial.log` 依次记到 `Time out` → `Not Found` → `No bootable option`，同时看门狗
 每 5 秒报 `qmp_ok=true`、`vnc_connect_ok=true`、`serial_delta_bytes=0`、
-`verdict=HEALTHY`——即「进程健康，只是没东西可引导」，跟崩溃无关。
+`verdict=HEALTHY`——即「进程健康，只是没东西可引导」，跟崩溃无关。同一台机器上
+概览页显示「引导已停住 / 没有可引导设备：安装盘启动超时」，按提示发 Enter 后
+确实进了 `Please select boot device:` 菜单（USB HARDDRIVE / NVMe / Firmware Setup /
+Internal Shell / PXEv4），所以这条处置是真有效的，不是安慰文案。
 
 ## exit=137：宿主把 QEMU 杀了（归因专章）
 

@@ -8,6 +8,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.pocketvm.core.config.ConfigValidator
 import dev.pocketvm.core.config.ValidationInput
 import dev.pocketvm.core.config.ValidationReport
+import dev.pocketvm.core.model.BootHint
 import dev.pocketvm.core.model.BootStage
 import dev.pocketvm.core.model.CdTransport
 import dev.pocketvm.core.model.LaunchProfile
@@ -97,7 +98,7 @@ class VmSession @Inject constructor(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
-    private val serialWatcher = SerialRescueWatcher(scope) { publishStage(it) }
+    private val serialWatcher = SerialRescueWatcher(scope, { publishStage(it) }, { publishBootHint(it) })
     private val liveSnapshots = LiveSnapshotController { qmp }
 
     /**
@@ -679,6 +680,19 @@ class VmSession @Inject constructor(
             if (current is VmRuntimeState.Running) current.copy(stage = stage) else current
         }
         AgentFeed.event("boot.stage", "stage" to stage.name, "label" to stage.label)
+    }
+
+    /**
+     * 固件自己报「没东西可引导」时把它送上屏。
+     *
+     * 只在 Running 状态下贴结论：进程退出后状态已经换成 Exited，那里另有
+     * 退出文案。同一个 key 的去重由串口 watcher 做（它每段输出都会重新分类）。
+     */
+    private fun publishBootHint(hint: BootHint) {
+        _state.update { current ->
+            if (current is VmRuntimeState.Running) current.copy(bootHint = hint) else current
+        }
+        AgentFeed.event("boot.hint", "key" to hint.key, "label" to hint.label)
     }
 
     /** 串口终端是否已连上（QEMU 侧 socket 建立且 watcher 持有输出流）。 */

@@ -24,6 +24,12 @@ sealed interface VmRuntimeState {
          * "固件启动中" rather than as nothing at all.
          */
         val stage: BootStage = BootStage.FIRMWARE,
+        /**
+         * 固件自己说「没东西可引导」时的结论，来自串口尾部的终态句
+         * （[dev.pocketvm.runtime.BootDiagnosis]）。为 null 表示固件还在加载，
+         * UI 不该把「还在跑」说成「起不来」。
+         */
+        val bootHint: BootHint? = null,
     ) : VmRuntimeState
 
     data class Stopping(val vmId: String) : VmRuntimeState

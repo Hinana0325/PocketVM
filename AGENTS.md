@@ -76,7 +76,7 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 ```
 
 - `scripts/verify.sh` 是**提交前唯一需要手工跑的自检**：检查执行层架构、跑单元测试、检查 APK 的 `extractNativeLibs=true`。bash-only，SDK 位置先看 `ANDROID_HOME`、再退到 `android/local.properties` 的 `sdk.dir`；没有 `file(1)` 时直接读 ELF 头（e_machine=0xb7）判断架构，所以在 Git Bash 里也能跑，别在 PowerShell 里跑。
-  - **Windows 本机已支持直接跑 JVM 单测**：此前因系统环境变量 PATH 中第三方工具遗留的未闭合双引号破坏命令行解析（报 `ClassNotFoundException: <路径片段>`），现已在 `gradlew.bat` 加入 PATH 双引号自动净化，并在 `build.gradle.kts` 中配置了防御性 Pathing Jar 机制。Windows 下直接跑 `.\gradlew.bat :app:testDebugUnitTest` 即可运行全部纯 JVM 单元测试（当前 59 套件 / 517 用例，6 个按 `assumeTrue` 跳过；无需退回 CI）。
+  - **Windows 本机已支持直接跑 JVM 单测**：此前因系统环境变量 PATH 中第三方工具遗留的未闭合双引号破坏命令行解析（报 `ClassNotFoundException: <路径片段>`），现已在 `gradlew.bat` 加入 PATH 双引号自动净化，并在 `build.gradle.kts` 中配置了防御性 Pathing Jar 机制。Windows 下直接跑 `.\gradlew.bat :app:testDebugUnitTest` 即可运行全部纯 JVM 单元测试（当前 60 套件 / 524 用例，6 个按 `assumeTrue` 跳过；无需退回 CI）。
 - 需要 JDK 17+ 与 Android SDK 37；Windows 下用 `gradlew.bat`。
 - 有 GitHub Actions CI（`.github/workflows/ci.yml`，在 JDK 17 + Android SDK 37 上跑单元测试）；没有 pre-commit 配置。
 
@@ -147,6 +147,7 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 - 启动 ISO 时会从 ISO 里抽出 El Torito EFI 启动镜像，挂成 bootindex 1 的只读 virtio-blk（见 `IsoBootImage`）。**这条路径无用**：镜像里只有引导程序，没有 `\boot\bcd` 和 `\sources\boot.wim`，它打印「按任意键从 CD 启动」、按键之后直接退回 UEFI Shell。
 - **WinPE 启动崩溃的根因已大幅定位（2026-10-25，x86 宿主 QEMU 8.2.2 TCG + App 同款 argv 复现）**：崩溃点比原先判断的更早——不在「Windows 内核初始化」，而在 bootmgfw（Windows Boot Manager，El Torito 里的 BOOTAA64.EFI，2024-03 构建）自身初始化。屏幕停在 EDK2 的 "Start boot option" 菜单（曾误判成 Windows 转圈动画；三配置逐帧零差异实为冻结画面）。`-d int` 全程 trace：约 600 个 IRQ 后写 FAR=0x0 的 Data Abort（ESR `0x25/0x96000047`），随即死在异常向量 `b .`；**故障指令恒定位于 VBAR+0x990**，即 bootmgfw 镜像内同一处空指针写。实验矩阵（均带 `-d int` 插桩）：GICv2（默认）3/3 必崩；GICv3+`its=off` 3/3 必崩（QEMU ≤8.2 reverse bug：`its=off` 后 ACPI 仍描述 ITS，且 TCG 下无 MSI-X）；GICv3+ITS 默认开——唯一一组不崩的运行是早先**无插桩**的 400s 长跑，加插桩后 60s 内即崩（K2/K6）⇒ **崩与不崩随时序漂移，没有哪个 argv 是确定性修复**。已排除：`pauth=off`、`cortex-a76`、`neoverse-n1`、`-smp 1/4`、内存档位（3 GB 下 `highmem` on/off 的 RAM 落位完全相同，差异只在 PA 位宽广告）、磁盘内容（实验盘全空）。**下一步**：① 内存 dump 反汇编 VBAR+0x990 处的故障指令，确认被解引用的空指针是什么（UEFI 配置表/ACPI 指针？）；② 验证 iPXE 维护者记录的机制——「Windows on ARM 假定 EL3/ATF 响应 `smc`，KVM 空转该指令所以能启动，TCG 正确执行反而崩」，若是则需给 App 的 QEMU 固件链加 EL3（TF-A）或找 `smc` 空转化途径；完整调研档案见 `research/win11-arm64-on-qemu/`（F1–F7）。本次 0.10.9 落地的 `-machine virt,highmem=on,gic-version=3` 只是对齐所有外部已验证配置与研究结论（F4[12]：GICv3 是 Windows 在 virt 上唯一相关的中断控制器）的**部分修复**，不是充分修复。**2026-10-26 更正：以上「崩与不崩随时序漂移」的判断作废——真正变量是显示设备。** 所有崩溃会话挂的都是 `virtio-gpu-pci`；改挂 `ramfb` 后，同一份固件、同一个 ISO、同一套 CPU/内存参数不再出现 Data Abort，bootmgfw 正常显示按键提示并进入 Windows 安装程序。GICv3 可保留，但根因是 VirtioGpuDxe 的 GOP 没有线性帧缓冲（见上一条）。
 - **手机上的 VNC 客户端通常没有方向键/功能键**：固件启动菜单这类界面靠控制台的「客户机按键」面板（QMP `send-key`/组合键/`typeText`）操作；串口 watcher 还会在「Please select boot device:」出现时自动回车一次（默认高亮 CD-ROM）。
+- **引导失败的结论只认固件终态句**：`runtime/BootDiagnosis.kt` 仅在串口出现 `No bootable option or device was found` 或 `Press any key to enter the Boot Manager Menu` 时才给结论，`failed to load BootXXXX` / `: Time out` 只用来**归因**。正常引导也会先试几个空启动项再成功，仅凭过程句会误报「没有可引导设备」。另：Windows 安装盘的「Press any key to boot from CD」只画在 VNC 画面、**不进串口**，所以 `SerialRescueWatcher` 的自动回车对这条路径无效，处置文案必须指向「画面」而不是串口输入。
 - 新增的错误码、注释、文档、UI 文案一律用中文——仓库现有内容全是中文。
 - **调试接口**（`docs/debug-api.md`）：Ktor 内嵌 HTTP，只绑 `127.0.0.1:18080`、默认关闭、除 `/health` 外都要 `X-PocketVM-Token`；控制端点另受「允许远程控制」开关门控。不提供 QMP 透传 / 命令执行 / 任意文件读取。改端口/加端点先读文档 §2 红线。
 
@@ -180,7 +181,7 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 
 - **图标只用 `material-icons-core`**：扩展图标在 `ui/icons/PocketVmIcons.kt`（15 个 `ImageVector`）。不要再引 `material-icons-extended`：Debug APK 实测会多约 30 MB，且 dex 编译变慢。
 - **控制台高频状态**：日志/串口走 `VmViewModel.consoleLog: StateFlow<ConsoleLogState>`，性能采样走 `VmViewModel.metricsByVm: StateFlow<Map<String, VmMetrics?>>`，都不要塞回 `UiState`；`tickLog` 只在 `consoleActive` 时读日志/串口。列表/详情/控制台按需收集 metrics，根界面不再因 1Hz 采样重组。
-- 本机 `.\gradlew.bat :app:testDebugUnitTest` 可直接跑全部纯 JVM 单测（当前 59 套件 / 517 用例，6 个依赖宿主机 `qemu-img`/`qemu-io` 的用例按 `assumeTrue` 跳过）；Windows 32K 命令行限制由 `gradlew.bat` 的 PATH 净化 + `Test` 任务的 Manifest Pathing Jar 解决。
+- 本机 `.\gradlew.bat :app:testDebugUnitTest` 可直接跑全部纯 JVM 单测（当前 60 套件 / 524 用例，6 个依赖宿主机 `qemu-img`/`qemu-io` 的用例按 `assumeTrue` 跳过）；Windows 32K 命令行限制由 `gradlew.bat` 的 PATH 净化 + `Test` 任务的 Manifest Pathing Jar 解决。
 
 ## 仓库状态与发布
 
