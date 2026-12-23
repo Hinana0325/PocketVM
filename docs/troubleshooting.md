@@ -377,7 +377,7 @@ AVF 平台（pKVM + crosvm）不走 QEMU，先看控制台「控制台」Tab 的
 | 刚启动就停 / 提示「设备未启用 AVF 网络特性」 | 该设备 `isFeatureEnabled("com.android.kvm.NETWORK")` 为 false，启动器会自动按无网络启动；关闭「给客户机挂 virtio-net」可避免困惑。 |
 | 状态「运行中」但性能页暂无数据 | AVF 客户机由系统 virtualizationservice 托管，不是本 App 的子进程，没有 `/proc/<pid>` 可采样；性能页暂无数据属正常。 |
 
-AVF 在无人真机连接的情况下实现，以上排障条目基于 AOSP API 与代码路径整理，**真机验证待做**。
+AVF 是在没有可用 AVF 真机的条件下实现的，以上排障条目基于 AOSP API 与代码路径整理，**真机验证待做**。2026-12-23 实测小米 14 Pro（SM8650 / Android 17）**不支持**：无 `android.software.virtualization_framework`、无 `/dev/kvm`、`protected_vm.supported=false`，EL2 被高通 Gunyah 占用——所以在这台机器上不应该把「AVF 起不来」当 bug 查。证据表见 `docs/platforms.md` 的「真机探测结论」。
 
 ## iOS / Inferno（t8030）
 

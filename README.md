@@ -44,7 +44,7 @@ cd android
 | 客户机网络（user 模式 NAT + hostfwd） | 已实现 |
 | Android（ARM64）镜像导入、GSI 组件拼装 | 实验阶段，未到 boot_completed |
 | iPhone 11（iOS，Inferno 执行层） | 卡在 data-protection panic，需重新 restore |
-| Linux（AVF 加速，pKVM 硬件虚拟化） | main 未发版；已实现，真机未验证（需设备支持 AVF + adb 授予两个开发态权限，仅 ARM64 Linux） |
+| Linux（AVF 加速，pKVM 硬件虚拟化） | main 未发版；已实现，真机未验证（需设备支持 AVF + adb 授予两个开发态权限，仅 ARM64 Linux）；小米 14 Pro 实测该机无 pKVM（Gunyah 占 EL2），见 [platforms.md](docs/platforms.md) 的「真机探测结论」 |
 | Navigation Compose、Room、Hilt、WorkManager | 0.11.0 已实现 |
 | TPM 2.0（swtpm）、多机同跑、快照、VM 复制、调试接口 | 已实现（TPM 开关 0.11.3 起）；真机验证待做 |
 | GPU / KVM 加速 | 不在范围（KVM 仅只读探测）；AVF（pKVM）另见「Linux（AVF 加速）」平台 |

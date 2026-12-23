@@ -72,7 +72,7 @@ flowchart TD
 | **Windows / Linux ARM64** | `libqemu-system-aarch64.so`（QEMU 11.1.2 + edk2） | ✅ Win11 已到桌面 |
 | **iPhone 11（iOS）** | `libqemu-inferno-system-aarch64.so`（Inferno，QEMU 10.0.2 fork） | ⚠️ 卡在 data-protection panic，需重新 restore |
 | **Android ARM64** | 复用 UEFI 链路，导入预制磁盘镜像 | ⚠️ 实验阶段 |
-| **Linux（AVF 加速）** | Android AVF（pKVM + crosvm，第三方 APK 反射 @SystemApi + HiddenApiBypass） | main 未发版；真机未验证 |
+| **Linux（AVF 加速）** | Android AVF（pKVM + crosvm，第三方 APK 反射 @SystemApi + HiddenApiBypass） | main 未发版；真机未验证（小米 14 Pro 无 pKVM，见 [platforms.md](platforms.md) 的「真机探测结论」） |
 
 ---
 

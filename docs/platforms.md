@@ -80,6 +80,23 @@ Wear OS 方面见下文专节。
 - **交互与观测**：没有 QEMU/QMP/VNC/SSH。串口 hvc0 输出泵进 `run-<id>.serial.log`，控制台只显示「控制台（串口终端）」与「性能」两个 Tab（性能页暂无数据）；输入经 `getConsoleInput()` 写回客户机。停止调用 `VirtualMachine.stop()` 并等回调，超时强制收尾。
 - **风险与限制**：依赖 @SystemApi 反射（`HiddenApiBypass 6.1` 在 Application.onCreate 放开 `android.system.virtualmachine` / `android.system.virtualizationservice` 隐藏 API 例外）；不同厂商 AVF 版本可能缺少自定义镜像/网络/GPU 配置 API，失败会以中文原因显示在状态与日志里。
 
+### 真机探测结论：小米 14 Pro（SM8650 / Android 17）不支持 AVF
+
+2026-12-23 用 adb 逐项实测（全部只读命令，不需要 root），结论：**这台机器上 AVF 起不来，原因不在 App 侧**。
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 系统 feature | `pm list features \| grep virtualization` | 空，无 `android.software.virtualization_framework` |
+| KVM 节点 | `ls -l /dev/kvm`、`cat /proc/misc \| grep kvm` | 都不存在 |
+| 启动参数 | `getprop ro.boot.hypervisor.protected_vm.supported` | `false` |
+| system_server 服务 | `dumpsys -l \| grep -i -E 'machine\|virtual'` | 只有 `virtualdevice` / `virtualdevice_native`，没有 virtualization 服务 |
+| AVF 组件 | `ls /apex/com.android.virt/bin` | 齐全：`crosvm` / `virtualizationservice` / `virtmgr` / `vm` / `vmnic`；另有预装 `com.android.virtualization.terminal` |
+
+- **`init.svc.virtualizationservice=stopped` 不是故障信号**：`/apex/com.android.virt/etc/virtualizationservice.rc` 里就是 `disabled` + `oneshot` 的 lazy 服务，只有客户端拿这条 AIDL 时才被拉起。别拿它当能力判定。
+- **真正的原因：EL2 被高通的 Gunyah 占着**。设备上有 `/dev/gunyah`（SELinux 标签 `vendor_gunyah_dev`，全局 rw）、`/dev/qgunyah`（root only），以及一整套 `gh_*` 内核模块（`gunyah_loader` / `gunyah_qcom` / `gh_ctrl` / `gh_rm_drv` / `gh_msgq` / `gh_dbl` / `gh_irq_lend` / `gh_mem_notifier` / `gh_panic_notifier` / `hvc_gunyah` / `qrtr_gunyah` …），binder 上还注册了 `vendor.qti.qvirt.IVirtualizationService`。pKVM 与 Gunyah 都要当 EL2 host，不能共存，所以厂商把 pKVM 关了。`/dev/vhost-vsock` 的标签仍是 `kvm_device`（AVF 期望的形态），说明框架层给 AVF 留了插槽，只是没通电。
+- **对 PocketVM 的含义**：这台机器只有 QEMU TCG 一条路；AVF 平台要真机验证必须换设备（要求 `ro.boot.hypervisor.protected_vm.supported=true` 且 `/dev/kvm` 存在，如 Pixel 8/9）。Gunyah 还在跑虚拟摄像头（`vendor.xiaomi.hardware.camera.synthetic`）等厂商功能，指望系统更新开放 pKVM 的可能性低。
+- App 侧行为是对的：能力检查会把 AVF 项判「不支持」，不会误报「已就绪」——这份探测等于给 `AvfProbe` 的判定补了真机证据。
+
 ## iOS（iPhone 11）
 
 走第二个执行层 ChefKiss Inferno（QEMU 10.0.2 fork）的 `t8030` 机型，直接加载
