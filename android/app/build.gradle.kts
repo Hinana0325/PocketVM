@@ -121,17 +121,17 @@ kotlin {
 // 因 siglongjmp 的 autiasp 校验失败随机 SIGILL（exit=132，见 AGENTS.md）。
 // 哈希与 scripts/patch-qemu-pac.py 的 PATCHED_SHA256 一致；新增段按 16 KB 对齐，
 // 天玑 9xxx / Android 15+ 的 16 KB 页设备才能加载。
-val qemuPacPatchedSha256 =
-    "23f22b576fca0221dc261ed3eb0f887fdcac9b5ded3e98d294d6efad7a2f9f24"
-
 val verifyQemuPacPatch by tasks.registering {
-    val binary = file("src/main/jniLibs/arm64-v8a/libqemu-system-aarch64.so")
+    // 全部在任务配置块内取本地值：Configuration Cache 下不允许任务闭包捕获 script 对象
+    // （顶层 val / file(...) 都会被序列化成脚本引用）。
+    val binary = layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/libqemu-system-aarch64.so")
+    val expectedSha = "23f22b576fca0221dc261ed3eb0f887fdcac9b5ded3e98d294d6efad7a2f9f24"
     inputs.file(binary)
     doLast {
         val digest = MessageDigest.getInstance("SHA-256")
-            .digest(binary.readBytes())
+            .digest(binary.asFile.readBytes())
             .joinToString("") { "%02x".format(it) }
-        if (digest != qemuPacPatchedSha256) {
+        if (digest != expectedSha) {
             throw GradleException(
                 "执行层没有 PAC 补丁（sha256=$digest）。\n" +
                     "重建 QEMU 后必须重新打补丁：\n" +
@@ -195,10 +195,12 @@ dependencies {
 // 使命令行中的 -cp 缩短为单个临时 jar，彻底解决 Windows 本机无法跑单测的阻塞问题。
 tasks.withType<Test>().configureEach {
     if (System.getProperty("os.name").lowercase().contains("windows")) {
+        // 配置期先取好临时目录与 FileCollection：doFirst 里不能碰 project（Configuration Cache 要求）。
+        val pathingJar = File(temporaryDir, "test-classpath-pathing.jar")
+        val pathingClasspath = project.objects.fileCollection().from(pathingJar)
         doFirst {
             val originalClasspath = classpath
-            val pathingJar = File(temporaryDir, "test-classpath-pathing.jar")
-            temporaryDir.mkdirs()
+            pathingJar.parentFile?.mkdirs()
             val manifest = Manifest().apply {
                 mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
                 val classpathEntries = originalClasspath.files.joinToString(" ") { file ->
@@ -208,7 +210,7 @@ tasks.withType<Test>().configureEach {
                 mainAttributes.putValue("Class-Path", classpathEntries)
             }
             JarOutputStream(FileOutputStream(pathingJar), manifest).close()
-            classpath = project.files(pathingJar)
+            classpath = pathingClasspath
         }
     }
 }

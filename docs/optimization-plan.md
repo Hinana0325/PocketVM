@@ -8,7 +8,7 @@
 - **P1.2 已完成**：移除 `material-icons-extended`，只保留 `material-icons-core`；15 个扩展图标落到 `ui/icons/PocketVmIcons.kt`。Debug APK 从 2026-11-12 旧包的 93.29 MB 降到 62.78 MB（-30.53 MB；旧包仍含 extended，是主要差异）。
 - **P1.3 已完成**：控制台日志/串口从 `UiState` 拆成独立的 `consoleLog: StateFlow<ConsoleLogState>`，`ConsoleScreen` 自己收集；性能采样也从 `UiState` 拆成独立的 `metricsByVm: StateFlow<Map<String, VmMetrics?>>`，列表/详情/控制台按需收集。`tickLog` 只在控制台活跃时读日志/串口，根 `UiState` 不再因日志或 1Hz 性能采样重组。
 - **P1.4 阶段完成（2026-11-19）**：`VmSession.kt` 从 2152 行降到 1476 行，四块执行路径已拆成单一职责组件。①「串口监听 + UEFI Shell 自动救援」在 `runtime/SerialRescueWatcher.kt`；②「运行期快照控制」在 `runtime/LiveSnapshotController.kt`；③「运行期看门狗」在 `runtime/VmWatchdogController.kt`（5 秒采样 QMP/VNC/串口/线程 CPU，异常窗口仍发 `watchdog.*` 事件，`VmSession` 只保留诊断回调）；④「启动降级阶梯」在 `runtime/QemuLaunchLadder.kt`（标准→兼容→最小、每 attempt 独立 runId/log/manifest、manifest 先落盘、QMP + 2.5 秒稳定窗口、bootImage/CD/USB 输入降级、失败汇总均原样保留），`VmSession` 只保留预检、生命周期与监控接线。`LaunchOutcome` 也已迁到独立文件。真机启动/停止已验证（2026-11-19）：`run-5795f701` 看门狗 seq 1–8 全 `HEALTHY`，停止后 `exit=0`、`stop.done(alive=false)`、界面显示「已退出 (exit=0)」。剩余预检与 Apple T8030 链路仍在 `VmSession`，后续要压到 500–600 行需继续拆这两块。
-- **P2.5 部分完成**：Gradle Daemon 已为 `-Xmx2560m`；Configuration Cache 尚未启用。
+- **P2.5 已完成（2026-12-23）**：Gradle Daemon 已为 `-Xmx2560m`；Configuration Cache 已在 `gradle.properties` 默认启用（`org.gradle.configuration-cache=true`），实测 `:app:testDebugUnitTest` 首次存储、二次复用（55s → 26s，配置阶段被跳过）。为符合缓存规范改写两处任务闭包：`verifyQemuPacPatch` 不再捕获脚本顶层 val/`file(...)`；Windows pathing-jar 的 `doFirst` 不再引用 `project`/`temporaryDir`（临时目录与 FileCollection 在配置期取好）。需要绕过时加 `--no-configuration-cache`。
 - **P2.6 已完成（2026-11-19）**：新增 `VmSessionHostTest` / `DiskProvisionerTest` / `LogCleanupWorkerTest`；全量 386 个纯 JVM 单测、0 失败、6 个按 `assumeTrue` 跳过。为纯 JVM 可测性做了三处小改造：VNC 端口选择抽成 `VncPortAllocator`；`DiskProvisioner` 增加测试专用 qemu-img provider 构造；`LogCleanup` 增加按目录运行的入口。顺手修了宿主并发准入：内存预算抽成 `MemoryReservation`，锁内统计「已预留」而非只统计 `isRunning`，两台 VM 同时启动时只有一台能通过检查。最新 Debug APK 已覆盖安装到小米 14 Pro，2 台 VM 与 15G 数据保留；真机冒烟启动后 vCPU 101%、RSS 1059 MB，停止后界面显示 `已退出 (exit=0)`，QEMU 进程已消失。
 - **签名收口（2026-11-19）**：`dev.pocketvm` 主包已从旧的 GitHub Actions runner debug key（`ace986…`）迁移到本机 Sideload key（`69c6…`）；15G 外部数据与 Room 配置先备份、卸载重装、再恢复，2 台虚拟机均在。CI 的 `apk-branch.yml` / `release.yml` 在缺少 `SIGNING_KEY` 时改为直接失败，不再生成无法覆盖安装的 runner debug key 包。根因见 `docs/troubleshooting.md` 的「APK 覆盖安装报签名不匹配」。
 
@@ -22,7 +22,7 @@
 | **2. 依赖瘦身：移除 `material-icons-extended`** | 构建 / 包体积 | 实测 Debug APK 减少 30.53 MB，dex 编译同时变快 | 🟡 P1（已完成） |
 | **3. UI 状态解耦与 `tickLog` 轮询空转优化** | 性能 / CPU & 功耗 | 消除后台及非控制台界面的每秒无谓 I/O 与 Compose 根重组 | ✅ P1（已完成） |
 | **4. `VmSession.kt` 架构拆分与职责解耦** | 架构 / 可维护性 | 四块执行路径已拆为单一职责组件，`VmSession` 从 2152 行降到 1476 行 | 🟡 P1（阶段完成：串口/快照/看门狗/启动阶梯已拆） |
-| **5. Gradle 配置加速与 Configuration Cache 评估** | 构建性能 | 提升本地增量构建与索引响应速度 | 🟢 P2（堆已上调，Configuration Cache 待评估） |
+| **5. Gradle 配置加速与 Configuration Cache 评估** | 构建性能 | 提升本地增量构建与索引响应速度 | 🟢 P2（已完成：堆上调 + Configuration Cache 默认启用） |
 | **6. 补充并发与边界单元测试** | 质量保障 | 覆盖 `VmSessionHost` 与多机同跑的竞态条件 | 🟢 P2（已完成 2026-11-19） |
 
 ---
@@ -138,7 +138,7 @@ classDiagram
 
 #### 落地现状
 1. **Gradle Daemon 堆上限**：`android/gradle.properties` 已使用 `-Xmx2560m -XX:MaxMetaspaceSize=512m`（原 1536m 已上调）。
-2. **Configuration Cache 尚未启用**：AGP 9.1 + Gradle 9.3 官方支持，但还需验证 `verifyQemuPacPatch` 与 KSP 输出是否符合缓存规范；启用后二次构建可跳过配置期。
+2. **Configuration Cache 已启用（2026-12-23）**：AGP 9.1 + Gradle 9.3 官方支持；已验证 `verifyQemuPacPatch` 与 KSP 输出可缓存，二次构建跳过配置期。若以后新增任务闭包，注意不要在 `doLast`/`doFirst` 里引用 `project`、脚本顶层 val 或 `file(...)`；必要时 `--no-configuration-cache` 排查。
 
 ---
 
