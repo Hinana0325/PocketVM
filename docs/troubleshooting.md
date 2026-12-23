@@ -37,6 +37,23 @@
 退出码：`137` 说明被系统 SIGKILL（内存压力、子进程上限或省电策略——见下节专章），
 `139` 是段错误，`132` 是 SIGILL（USB 存储栈，或 0.10.10 之前的 PAC 缺陷——见下）。
 
+## 卡在引导阶段（QEMU 活着、VNC 黑屏、状态停在「正在加载引导程序」）
+
+这时 QEMU 没崩，是固件自己停住了。看 `vm/runs/run-*.serial.log`（串口捕获，
+诊断包里自带），EDK2 会直说原因：
+
+| serial.log 里的行 | 含义 | 处置 |
+| --- | --- | --- |
+| `failed to start Boot0002 ...: Time out` | 从 USB CD 引导超时：固件等「Press any key to boot from CD」只有几秒，TCG 下按不到 | 在「安装介质提示」卡上点「发送 Enter」后立刻重试，或把 ISO 换挂到 virtio 光驱 |
+| `failed to load Boot0003 ...: Not Found` | 虚拟盘里还没有可引导系统 | 先完成安装，或把镜像写入 `disk.qcow2` |
+| `No bootable option or device was found` | 上面两条的总结果：一个能引导的都没有 | 同上 |
+| `Press any key to enter the Boot Manager Menu` | 固件在等按键，不会再自己前进 | 发送 Enter，或在「画面」里点一下 |
+
+真机实例（小米 14 Pro，TCG 8 vCPU）：Windows 11 arm64 ISO 挂在 USB 存储上，
+`serial.log` 依次记到 `Time out` → `Not Found` → `No bootable option`，同时看门狗
+每 5 秒报 `qmp_ok=true`、`vnc_connect_ok=true`、`serial_delta_bytes=0`、
+`verdict=HEALTHY`——即「进程健康，只是没东西可引导」，跟崩溃无关。
+
 ## exit=137：宿主把 QEMU 杀了（归因专章）
 
 137 是 `128 + SIGKILL`，**QEMU 自己不会留下任何错误行**——它没机会写。所以从

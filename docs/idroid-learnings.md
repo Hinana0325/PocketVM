@@ -7,7 +7,7 @@ iDroid 为 GPL-3.0，PocketVM 为 MIT——**只借思想，不借代码**，以
 
 | # | 学习点 | 落点 | 状态 |
 |---|---|---|---|
-| 1 | 进程监督认身份握手 + generation | `runtime/SessionGeneration.kt`（代际守卫、全部停止终端化）、`EndpointIdentity`（QMP greeting / RFB banner 校验，QmpClient 认领前验身份）、`VmSessionHost.stopAll()` | 代码+单测，真机未验 |
+| 1 | 进程监督认身份握手 + generation | `runtime/SessionGeneration.kt`（代际守卫、全部停止终端化）、`EndpointIdentity`（QMP greeting / RFB banner 校验，QmpClient 认领前验身份）、`VmSessionHost.stopAll()` | 代码+单测；停止/异常退出的终端化真机可见（见「真机核对记录」） |
 | 2 | 事务暂存→校验→原子发布，派生状态自愈 | `storage/AtomicPublish.kt`（staging+校验+fsync+rename+回滚、`readOrRebuild` 自愈）；RunManifestStore 已接入。ISO/Apple 导入此前已有 `.part`+rename，属已合规 | 代码+单测，真机未验 |
 | 3 | 能力探针保真，分必填/警告给修复路径 | `runtime/CapabilityProbe.kt`（分级、中文原因、修复入口、警告不硬拦、UNKNOWN 不当失败）、`ui/EnvironmentScreen.kt`「能力检查」卡（`environmentReport`） | 环境页已接（必填失败/逐 VM 内存警告/修复入口上屏）；首启引导流程与真机交互待验 |
 | 4 | 内存压力绝对下限、三档处置、只处置超出量 | `runtime/MemoryPressure.kt`（绝对下限、后台暂停保前台、交互豁免、冷却、只处置超出量），`MemoryPressure.advice()` 供 `device.txt` 输出 `memoryPressure=` 行（等级 + 实测可用 + 该档口径 + 自曝实验性） | 已接诊断展示；**自动处置仍不做**（中途停 Windows 客户机有损盘风险，AGENTS.md 硬口径：绝不自动暂停），阈值未真机标定 |
@@ -33,13 +33,27 @@ iDroid 为 GPL-3.0，PocketVM 为 MIT——**只借思想，不借代码**，以
 可写 `-qmp tcp:0.0.0.0:4444` 把控制面开到全网卡。0.11.4 起升 ERROR
 并补全保留清单。
 
-## 未验证（如实标注）
+## 真机核对记录（2026-12-23，小米 14 Pro / 23116PN5BC / Android 17 / SM8650）
 
-全部十条均未真机验证：代际守卫的迟到回调、原子发布的断电恢复、探针
-文案、内存阈值、诊断文案、输入释放与合并手感、更新检查网络层。
-里程碑打点顺序（启动开始 → 预检完成 → QEMU 已拉起 → QMP 就绪 → 进程退出）
-与 `device.txt` 的 `memoryPressure=` 行同样只有单测，没在真机上按真实机型
-读过一遍诊断包。CI 只证明编译+单测。阈值与手感类结论等真机数据再定，不抄上游数字。
+侧载 `dev.pocketvm.debug`（`sourceRevision=203dd64`）跑一次 VM 后从 App 导出诊断包，
+逐项对着真实机型读过：
+
+| 项 | 真机读数 |
+| --- | --- |
+| 里程碑打点顺序 | `vm/timeline.txt` = 启动开始 +0.0s → 预检完成 +0.5s → QEMU 已拉起 +0.5s → QMP 就绪 +3.2s → 进程退出 +223.8s |
+| `memoryPressure=` | `NORMAL（可用 4487 MB，高于 1536 MB 下限，无需处置；阈值实验性，未真机标定）` |
+| 最近失败剔旧 | `runs=2 failures=0 cleanEnds=1 legacyFailuresIgnored=0` / `result=本次版本没有失败记录` |
+| 采集覆盖自证 | `sourceRevision=203dd64`、`logcat=未采集（App 无 READ_LOGS 权限）` |
+| 网络四行 | `network=wifi ipv4=192.168.1.84 gateway=fe80::1`、`dns=fe80::1%wlan0,192.168.1.1`、`privateDns=off`、`vpn=false` |
+| 子进程上限 | `childProcessLimit=sdk=37 state=监控已关闭 flag=false` |
+| 上次 App 退出 | `lastAppExit=CRASH reason=4 rssMb=299`（`AppExitRecord` 现场取证） |
+| 用户停止 vs 异常退出 | 停止后上屏「已由用户停止」、`outcome=STOPPED_BY_USER exit=0`；未收尾的会话在列表页以红字「上次会话未正常结束（应用被系统终止）」提示 |
+| 后台存活 | 运行中接听来电（`InCallActivity` 前台约 80 s），QEMU 子进程未被杀，回到 App 仍在跑 |
+
+仍未验证：代际守卫的迟到回调、原子发布的断电恢复、探针在**缺权**机型上的文案
+（本机已授权，看不到拒绝态）、内存阈值标定、输入释放与合并手感
+（`PointerCoalescer` 仍未接线）、更新检查网络层。手感与阈值类结论等更多真机数据
+再定，不抄上游数字。
 
 ## v0.12 增量（iDroid v0.12.0，2026-12-22）
 
@@ -72,13 +86,14 @@ AirPlay/CarPlay、动态岛、tvOS/HomeView——这些是「在 Android 上跑 
 特有工程，PocketVM 的平台是 QEMU 起 Windows/Linux 客户机与 AVF 起 Linux，
 搬到本仓库只会变成无法验证的死代码。
 
-### v0.12 增量未验证（如实标注）
+### v0.12 增量真机核对（2026-12-23）
 
-第 1–3、6、7 条只有编译与纯 JVM 单测：诊断包里的 `device.txt` /
-`vm/last-failure.txt` 没有在真机上按真实机型读过一遍；`awaitingFullFrame`
-的补齐收敛要靠真机改分辨率（Windows 里切显示设置）看是否一次补齐；轻点
-落点在真机边缘手感上是否更准，需要手指在画面边缘试。第 4 条（线程上限按
-SoC 读真实值）没有联发科设备，暂不开工。
+第 2、3 条已按真实机型读过诊断包（`device.txt` / `vm/last-failure.txt`），第 1 条的
+电池授权读到 `batteryWhitelisted=true`，读数见「真机核对记录」。仍未验证：第 1 条
+在**缺权**机型上的拒绝态文案（本机已授权）；第 6、7 条的 `awaitingFullFrame` 补齐
+要靠真机改分辨率（Windows 里切显示设置）看是否一次补齐，轻点落点在真机边缘
+手感上是否更准，需要手指在画面边缘试。第 4 条（线程上限按 SoC 读真实值）没有
+联发科设备，暂不开工。
 
 ## 全史穷尽（立项 → 2026-12-23）
 
@@ -145,10 +160,13 @@ SoC 读真实值）没有联发科设备，暂不开工。
 - **零拷贝 AHardwareBuffer 呈现**：PocketVM 的图是 VNC 帧，最终由 Compose 画，
   没有走 Surface 的直通路径。
 
-### 本轮未验证（如实标注）
+### 本轮真机核对（2026-12-23）
 
-四条都只有编译 + 纯 JVM 单测（`IdroidFullHistoryTest` 13 例）：`137` 的四条分支
-没有在真机上制造过一次真实 SIGKILL；`ChildProcessLimit.readFlag` 的
-`Settings.Global` → `getprop` 兜底没在小米/其它 ROM 上对过值；`NetworkInfo.snapshot`
-的 VPN/私有 DNS 取值没在开了 VPN 的设备上看过；`device.txt` 的新四行没有真机读包核对。
+第 1、2、4 条已在真机读到值：`lastAppExit=CRASH reason=4 rssMb=299`、
+`childProcessLimit=sdk=37 state=监控已关闭 flag=false`、`network/dns/privateDns/vpn`
+四行齐全、`sourceRevision=203dd64`，读数见「真机核对记录」。仍未验证：`137` 的四条
+分支没有在真机上制造过一次真实 SIGKILL；`ChildProcessLimit.readFlag` 的
+`Settings.Global` → `getprop` 兜底没在别的 ROM 上对过值；`NetworkInfo.snapshot`
+的 VPN / 私有 DNS 取值只覆盖了「都没开」这一路（`vpn=false privateDns=off`），
+开着 VPN 的设备上还没看过。
 
