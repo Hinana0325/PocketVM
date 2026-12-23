@@ -5,7 +5,7 @@
 `needs-clarification`（信息不足/方向待定）。纯逻辑改动不欠真机，
 欠的只点名具体路径。
 
-## 仍未修 / 未验证（0.11.4）
+## 仍未修 / 未验证（0.11.5）
 
 - [needs-device-evidence] 虚拟 TPM 2.0 真机未验：Windows 里
   tpm.msc / Get-Tpm 识别、Room v1→v2 真机迁移、开关 UI 观感。
@@ -14,7 +14,7 @@
 - [needs-clarification] GLib LGPL 合规待 owner 拍板（重链接材料 /
   改动态链接 / 法务确认）。
 - [needs-device-evidence] 内置 VNC 真机未验：帧率、触控、输入法；
-  0.11.4 输入释放/合并手感未验。阶段 2/3（粘滞修饰键/功能键/Send text、
+  0.11.4 输入释放/合并手感、0.11.5 阶段 2/3（粘滞修饰键/功能键/Send text、
   双指缩放平移/滚轮/长按右键、剪贴板双向同步默认关、33ms 请求节流、
   脏矩形合并）单测已过，手势/剪贴板真机行为待验。
 - [needs-device-evidence] 调度纪律收益、负缓存命中、内存压力
@@ -26,7 +26,7 @@
   后端或私有通道，待 QEMU 重建评估。
 - Android Guest 未到 boot_completed（SurfaceFlinger EGL），
   GSI 线实验性质，勿当已支持。
-- [needs-device-evidence] AVF（Linux 加速，main 未发版）全链路真机未验证：
+- [needs-device-evidence] AVF（Linux 加速，0.11.5 起发版）全链路真机未验证：
   设备特性/非保护型能力、adb 授权、crosvm 启动、串口 hvc0 与回调收尾均无真机证据。
 
 ## 旧版已修（滚动保留最近三版）

@@ -4,7 +4,7 @@ PocketVM：在未 Root 的 arm64 Android 手机上用 QEMU TCG 跑 Windows ARM64
 
 ## 当前状态与文档地图
 
-- 当前发布版 `0.11.4-qemu11.1.2-edk2026.08`（versionCode 62，2026-12-20 发布）；Win11 已真机到桌面。0.11.4 落地 iDroid 全历史学习十条（见 docs/idroid-learnings.md，只借思想不借代码），真机验证待做；0.11.3 的虚拟 TPM 2.0 开关真机 tpm.msc 验证仍待做。版本历史与验证结论单点存放在 `docs/changelog.md`，不要在别处复制一份。
+- 当前发布版 `0.11.5-qemu11.1.2-edk2026.08`（versionCode 63，2026-12-23 发布）；Win11 已真机到桌面。0.11.5 带出内置 VNC 阶段 2/3、更新检查与能力检查 UI、诊断包预览，以及新平台 AVF（pKVM）执行层；AVF 全链路与 VNC 手势/剪贴板真机未验。0.11.4 的 iDroid 十条学习点、0.11.3 的虚拟 TPM 2.0 开关（tpm.msc）真机验证仍待做。版本历史与验证结论单点存放在 `docs/changelog.md`，不要在别处复制一份。
 - **技术栈规则**：凡有官方（Google/JetBrains）方案的地方一律用官方的，不用自写替代品。例外：QEMU 11.1.2 + edk2（Windows / x86 等没有官方通用虚拟化方案；AVF 只跑 ARM64 Linux，不能替代它）、JSch（没有官方 SSH 库）、HiddenApiBypass 6.1（AVF 的 `android.system.virtualmachine.*` 是 @SystemApi，公开 `android.jar` 里没有，只能反射并在 Application.onCreate 放开隐藏 API 例外）。
 - 平台状态与装机配方见 `docs/platforms.md`；项目全景见 `docs/project-overview.md`；阶段与版本节奏见 `docs/roadmap.md`；优化进度见 `docs/optimization-plan.md`。README 只留入口与索引，细节进对应文档、事实单点存放。
 
@@ -36,7 +36,7 @@ PocketVM：在未 Root 的 arm64 Android 手机上用 QEMU TCG 跑 Windows ARM64
 - 编辑页「恢复模式」开关把 `-pvm-apple-restore`（可选 `-pvm-apple-usb=<IP>:<端口>`）写进 `extraArgs`，`startApple` 翻译成 `-initrd 038-44135-124.dmg` + `boot-mode=enter_recovery` + `usb-conn-*`；用 extraArgs 当载体是为了不动 Room 表结构。正常启动时这些参数一个都不出现，改 `AppleCommandBuilder` 后要跑 `AppleCommandBuilderTest` 里 `normal boot keeps the upstream command` 那条。
 - `sep_nvram` 必须**精确 64 KiB**（`at24c-eeprom` 按定值校验后盾文件，旧还原包给 2 KiB）：`AppleAssets` 导入时补零、启动前再幂等 `repair()` 自愈；`status()`/`validate()` 按精确大小判定，别退回「≥2 KiB 就算过」。还原 ramdisk `038-44135-124.dmg` 是可选资源，导入时收下但不参与必需校验。
 
-## AVF（pKVM）执行层（main 未发版，真机未验证）
+## AVF（pKVM）执行层（0.11.5 起发版，真机未验证）
 
 - 第四个平台 `VmPlatform.AVF_ARM64`（「Linux（AVF 加速）」）：Android 官方 Virtualization Framework（pKVM + crosvm）启动**非保护型自定义 ARM64 Linux 客户机**。**不能跑 Windows**，Windows 仍走 QEMU。代码在 `runtime/avf/`（`AvfCapabilities` / `AvfLaunchPlan` / `AvfKernel` / `AvfExitReason` / `AvfAssets` / `AvfReflect` / `AvfProbe` / `AvfLaunchRunner`）、`ui/AvfViewModel.kt`、配置与列表/控制台/环境页分支。
 - **隐藏 API 与权限**：`android.system.virtualmachine.*` 不在公开 `android.jar`，全部经 `AvfReflect` 反射；`PocketVmApp.onCreate` 调 `AvfReflect.exemptHiddenApis()`（HiddenApiBypass 6.1，只放 `Landroid/system/virtualmachine/`、`Landroid/system/virtualizationservice/`）。Manifest 声明可选 feature `android.software.virtualization_framework` 与开发态权限 `MANAGE_VIRTUAL_MACHINE` / `USE_CUSTOM_VIRTUAL_MACHINE`；第三方 APK 必须 `adb shell pm grant <包名> ...`（或 Shizuku rish），卸载重装后需重授。设备需 Android 14+ 且能力位含非保护型（只支持 protected VM 不能加载自定义内核）。只读能力探测在 `AvfProbe.check`，环境页「能力检查」的 `CapabilityProbe.avfItem` 只在缺权限时标警告并给命令，无 AVF 特征只标未知。

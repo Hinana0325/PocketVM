@@ -5,15 +5,15 @@ Kotlin/Compose 只做配置、状态与进程监督；QEMU 是独立进程，崩
 目标设备：小米 14 Pro（骁龙 8 Gen 3），未 Root。定位是开发者导向的移动端虚拟化实验室，
 见 [docs/roadmap.md](docs/roadmap.md)。
 
-> **当前状态：0.11.4 已发布**（2026-12-20；QEMU 11.1.2 / edk2 2026.08）。
+> **当前状态：0.11.5 已发布**（2026-12-23；QEMU 11.1.2 / edk2 2026.08）。
 > Windows 11 ARM64 已在真机完成从安装到桌面的全流程（见
-> [docs/changelog.md](docs/changelog.md) 的验证状态）。0.11.4 落地 iDroid 全历史学习十条（身份握手/事务发布/探针分级/
-> 内存压力/控制面审计/对照测试/诊断产品化/输入纪律/桥接契约/运营纪律，
-> 见 docs/idroid-learnings.md），均含单测、真机验证待做。
+> [docs/changelog.md](docs/changelog.md) 的验证状态）。0.11.5 带出内置 VNC 阶段 2/3（手势/功能键/剪贴板）、
+> 更新检查与能力检查 UI、诊断包预览，以及新平台 **AVF（pKVM）执行层**（跑 ARM64 Linux，
+> 不能跑 Windows），均含单测、真机验证待做。
 
 ## 快速开始
 
-安装（推荐）：去 [Releases](https://github.com/Hinana0325/PocketVM/releases/tag/v0.11.4)
+安装（推荐）：去 [Releases](https://github.com/Hinana0325/PocketVM/releases/tag/v0.11.5)
 下载 `app-debug.apk`（标准版）或 `app-perf.apk`（侧载性能版），直接安装。
 装 Windows 前先读 [docs/platforms.md](docs/platforms.md) 的装机配方（镜像版本、
 ramfb 显示、驱动盘都有坑）。
@@ -68,7 +68,7 @@ cd android
 | [docs/project-overview.md](docs/project-overview.md) | 项目全景：定位、架构图、技术栈、源码结构、里程碑 |
 | [docs/architecture.md](docs/architecture.md) | 分层、存储布局、启动时序与降级、网络、可观测性、关键决策 |
 | [docs/platforms.md](docs/platforms.md) | Windows 装机配方、Android 镜像与 GSI、iOS、Wear OS 研究结论 |
-| [docs/changelog.md](docs/changelog.md) | 版本演进（0.6.x–0.11.4 与 main 未发版）与真机验证状态 |
+| [docs/changelog.md](docs/changelog.md) | 版本演进（0.6.x–0.11.5）与真机验证状态 |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 错误码、常见现象、看门狗判读、iOS 专章、抓诊断 |
 | [docs/debug-api.md](docs/debug-api.md) | 本机只读调试接口（默认关、需 token） |
 | [docs/build-environment.md](docs/build-environment.md) | JDK 17 + Android SDK 37 环境搭建、构建与自检 |

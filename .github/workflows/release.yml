@@ -1,7 +1,7 @@
 name: Release
 
 # 打 tag（v*）后自动编译 APK 并创建 GitHub Release。
-# 触发方式：git tag v0.11.4 && git push origin v0.11.4
+# 触发方式：git tag v0.11.5 && git push origin v0.11.5
 # 注意：Release 说明里的版本更新内容是写死的，发新版时记得改下面的 notes。
 
 on:
@@ -77,16 +77,19 @@ jobs:
           - app-debug.apk：标准调试版（包名 dev.pocketvm），可直接安装。
           - app-perf.apk：侧载性能版（包名 dev.pocketvm.debug，非 debuggable、release 运行时、debug 签名），可直接覆盖已装的 debug 版。
 
-          ## 0.11.4 更新内容
-          - iDroid 全历史学习十条落地（只借思想不借代码，详见 docs/idroid-learnings.md）：身份握手+generation、事务原子发布、探针分级、内存压力分级（阈值实验性）、控制面审计修复（extraArgs 保留参数拦截）、CI 测试发现门、诊断产品化、输入纪律、Guest 桥接契约、KNOWN-ISSUES 与更新检查形态。
-          - 新增单测覆盖十条纯逻辑，CI 测试发现完整性门防整批测试漏跑。
+          ## 0.11.5 更新内容
+          - 内置 VNC 阶段 2/3：粘滞修饰键（Ctrl/Alt/Shift/Win）与功能键/方向键/Home/End/Ins/Del/PgUp/PgDn 面板、Ctrl+Alt+Del、Send text（2000 字符上限）；单指点按/拖动/长按右键、双指点按右键、双指滑动滚轮、捏合缩放与放大后平移、一键适应画面；RFB 剪贴板双向同步（默认关、回路抑制、≥64 KB 截断）、更新请求 33ms 节流与脏矩形合并。外部 VNC 客户端保留为高级选项。
+          - 新增 AVF（pKVM）执行层（实验性）：第四个平台「Linux（AVF 加速）」，用 Android 官方 Virtualization Framework 启动自定义 ARM64 Linux 客户机，内核/initrd/rootfs 按虚拟机导入，串口 hvc0 进控制台。**不能跑 Windows**（Windows 仍走 QEMU）。第三方 APK 需 adb 授予 MANAGE_VIRTUAL_MACHINE / USE_CUSTOM_VIRTUAL_MACHINE，设备需 Android 14+ 且支持非保护型 VM。
+          - 关于页「检查更新」接入（releases/latest 重定向校验 + ETag/304 条件请求）；环境页「能力检查」卡汇总执行层必填项与逐 VM 内存警告，AVF 缺权限时给出授权命令。
+          - 诊断包分享前预览（列出文件与大小、过滤磁盘与密钥）；运行退出事件带死亡四分类归因，控制台上屏文案按死因标注。
+          - 构建与结构：Gradle Configuration Cache 默认启用（二次单测 55s→26s）；VmSession 拆分收官（预检与 Apple T8030 迁出，1476→1045 行）。
 
           ## 已知限制（未验证，如实标注）
-          - 十条学习点真机未验：代际守卫、原子发布断电恢复、探针文案、内存阈值、诊断文案、输入手感、更新检查网络层均未上机；CI 只证明编译+单测。
-          - TPM 真机未验：Windows 里 tpm.msc / Get-Tpm 能否识别、Room v1→v2 真机迁移、开关 UI 观感，均未上机；CI 只证明编译+单测。
-          - 单 swtpm 会话限制：两台虚拟机同时开 TPM 时第二台会明确报错，暂不支持多机同开 TPM。
-          - GLib LGPL 合规待定：GLib 等库静态嵌进 swtpm 相关 .so，分发方式待 owner 拍板（重链接材料/改动态链接/法务确认）。
-          - 界面真机视觉与内置 VNC（帧率、触控、输入法）真机未验；快照、qcow2 转换、多机同跑、调试接口等真机验证待做。
-          - 全部改动未在真机上逐项验证过，装之前请备份虚拟机配置。" \
+          - AVF 全链路真机未验：本机无真机连接，设备特性/非保护型能力、adb 授权、crosvm 启动、串口 hvc0 与回调收尾均无真机证据；CI 只证明编译+单测。
+          - 内置 VNC 阶段 2/3 真机未验：手势、输入法、剪贴板双向同步、帧率与 33ms 节流手感均未上机。
+          - 0.11.4 的 iDroid 十条学习点、0.11.3 的虚拟 TPM 2.0（tpm.msc/Get-Tpm）真机验证仍待做；单 swtpm 会话不支持多机同开 TPM。
+          - GLib LGPL 合规待 owner 拍板（重链接材料/改动态链接/法务确认）。
+          - Android（ARM64）客户机仍未到 boot_completed；GSI 线属实验性质。
+          - 界面真机视觉、快照、qcow2 转换、多机同跑、调试接口等真机验证待做。装之前请备份虚拟机配置。" \
             android/app/build/outputs/apk/debug/app-debug.apk \
             android/app/build/outputs/apk/perf/app-perf.apk
