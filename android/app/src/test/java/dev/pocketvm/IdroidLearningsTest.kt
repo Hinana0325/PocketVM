@@ -173,6 +173,28 @@ class IdroidLearningsTest {
         assertEquals(PressureAction.STOP_NONESSENTIAL, elevated[0].action)
     }
 
+    @Test
+    fun `memory pressure advice names level and wording`() {
+        // 诊断包 device.txt 用的一行：等级 + 实测可用 + 该档口径，且必须自曝实验性。
+        val normal = MemoryPressure.advice(4096)
+        assertTrue(normal.contains("NORMAL"))
+        assertTrue(normal.contains("无需处置"))
+        assertTrue(normal.contains("实验性"))
+
+        assertTrue(MemoryPressure.advice(1200).contains("ELEVATED"))
+        assertTrue(MemoryPressure.advice(1200).contains("先停非必需服务"))
+
+        val severe = MemoryPressure.advice(800)
+        assertTrue(severe.contains("SEVERE"))
+        assertTrue(severe.contains("可暂停后台虚拟机"))
+
+        assertTrue(MemoryPressure.advice(300).contains("CRITICAL"))
+        // 采样不可用不下结论，也不冒充「内存充足」。
+        val unavailable = MemoryPressure.advice(-1)
+        assertTrue(unavailable.startsWith("unknown"))
+        assertFalse(unavailable.contains("NORMAL"))
+    }
+
     // 6 对照测试：golden argv 快照钉住监听面
     @Test
     fun `golden argv keeps control plane private`() {

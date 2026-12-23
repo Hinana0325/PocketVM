@@ -401,7 +401,8 @@ apksigner verify --print-certs app-debug.apk
 
 
 
-控制台 → 导出诊断包，得到 zip：`device.txt`、`qemu-probe.txt`、`config.json`、每次运行的
+控制台 → 导出诊断包，得到 zip：`device.txt`、`qemu-probe.txt`、`config.json`、
+`vm/timeline.txt`（启动里程碑，每步 +N.Ns）、`vm/last-failure.txt`（已剔旧）、每次运行的
 `run-*.log`、`run-*.serial.log`、`run-*.watchdog.jsonl` 与 `run-*.json`（含完整 argv 与退出码）。
 这比让用户复述现象可靠得多。
 

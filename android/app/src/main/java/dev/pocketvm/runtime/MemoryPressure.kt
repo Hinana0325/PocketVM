@@ -44,6 +44,29 @@ object MemoryPressure {
     }
 
     /**
+     * 诊断包 `device.txt` 用的一行文案：等级 + 实测可用内存 + 该档的处置口径。
+     *
+     * 只解释「为什么这台机器在那一刻算紧张」，不触发任何处置——自动暂停
+     * 有损盘风险（见 AGENTS.md「绝不自动暂停」），处置必须由用户决定。
+     * 纯函数，可用假数据单测。
+     */
+    fun advice(availableMb: Long): String {
+        if (availableMb < 0) return "unknown（内存采样不可用，本轮不下结论）"
+        val level = level(availableMb)
+        val wording = when (level) {
+            PressureLevel.NORMAL ->
+                "高于 ${FLOOR_ELEVATED_MB} MB 下限，无需处置"
+            PressureLevel.ELEVATED ->
+                "低于 ${FLOOR_ELEVATED_MB} MB 下限：先停非必需服务，后台虚拟机暂不动"
+            PressureLevel.SEVERE ->
+                "低于 ${FLOOR_SEVERE_MB} MB 下限：可暂停后台虚拟机保前台，前台虚拟机不处置"
+            PressureLevel.CRITICAL ->
+                "低于 ${FLOOR_CRITICAL_MB} MB 下限：优先保前台，后台虚拟机按占用从大到小暂停"
+        }
+        return "$level（可用 ${availableMb} MB，$wording；阈值实验性，未真机标定）"
+    }
+
+    /**
      * 按等级给出处置清单。只处置超出量：从最大的后台 VM 开始暂停，
      * 累计释放达到缺口即停，不多杀。冷却内与交互中的跳过。
      */

@@ -46,6 +46,7 @@ class DiagnosticsExporter @Inject constructor(
         vmId: String,
         environmentSummary: String? = null,
         config: VmConfig? = null,
+        timelineText: String? = null,
     ): Result<File> = runCatching {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val outDir = File(appContext.cacheDir, "diagnostics").apply { mkdirs() }
@@ -81,6 +82,13 @@ class DiagnosticsExporter @Inject constructor(
                 "vm/last-failure.txt",
                 FailureHistory.render(runs, appVersion(), System.currentTimeMillis()).toByteArray(),
             )
+            // 启动里程碑（iDroid #7 的时间线上屏）：每步 +N.Ns，读包的人一眼看出
+            // 卡在「QEMU 拉起」还是「QMP 就绪」，不必自己在日志里对时间戳。
+            add(
+                "vm/timeline.txt",
+                (timelineText ?: "尚无里程碑（本次启动未记录阶段，或 App 进程在启动途中被系统杀掉）")
+                    .toByteArray(),
+            )
             // The agent feed goes in first: when QEMU dies inside machine init it
             // writes nothing to run-*.log, so this stream is the only account of
             // what the app was doing up to that point.
@@ -112,10 +120,11 @@ class DiagnosticsExporter @Inject constructor(
      * 分享前先预览（iDroid #7）：按与 [export] 相同的范围列出候选条目，
      * 交给 [DiagnosticsPreview.of] 过滤磁盘/密钥类后给用户确认。
      */
-    fun preview(vmId: String, config: VmConfig? = null): DiagnosticsPreview {
+    fun preview(vmId: String, config: VmConfig? = null, timelineText: String? = null): DiagnosticsPreview {
         val candidates = mutableListOf<Pair<String, Long>>()
         candidates += "device.txt" to 0L
         candidates += "vm/last-failure.txt" to 0L
+        candidates += "vm/timeline.txt" to (timelineText?.toByteArray()?.size?.toLong() ?: 0L)
         val vmDir = layout.vmDir(vmId)
         candidates += "vm/config.json" to (config?.let { 0L } ?: File(vmDir, "config.json").length())
         layout.agentFeedFile().takeIf { it.isFile }?.let {

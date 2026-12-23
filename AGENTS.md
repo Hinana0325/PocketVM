@@ -76,7 +76,7 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 ```
 
 - `scripts/verify.sh` 是**提交前唯一需要手工跑的自检**：检查执行层架构、跑单元测试、检查 APK 的 `extractNativeLibs=true`。bash-only，SDK 位置先看 `ANDROID_HOME`、再退到 `android/local.properties` 的 `sdk.dir`；没有 `file(1)` 时直接读 ELF 头（e_machine=0xb7）判断架构，所以在 Git Bash 里也能跑，别在 PowerShell 里跑。
-  - **Windows 本机已支持直接跑 JVM 单测**：此前因系统环境变量 PATH 中第三方工具遗留的未闭合双引号破坏命令行解析（报 `ClassNotFoundException: <路径片段>`），现已在 `gradlew.bat` 加入 PATH 双引号自动净化，并在 `build.gradle.kts` 中配置了防御性 Pathing Jar 机制。Windows 下直接跑 `.\gradlew.bat :app:testDebugUnitTest` 即可运行全部纯 JVM 单元测试（当前 59 套件 / 516 用例，6 个按 `assumeTrue` 跳过；无需退回 CI）。
+  - **Windows 本机已支持直接跑 JVM 单测**：此前因系统环境变量 PATH 中第三方工具遗留的未闭合双引号破坏命令行解析（报 `ClassNotFoundException: <路径片段>`），现已在 `gradlew.bat` 加入 PATH 双引号自动净化，并在 `build.gradle.kts` 中配置了防御性 Pathing Jar 机制。Windows 下直接跑 `.\gradlew.bat :app:testDebugUnitTest` 即可运行全部纯 JVM 单元测试（当前 59 套件 / 517 用例，6 个按 `assumeTrue` 跳过；无需退回 CI）。
 - 需要 JDK 17+ 与 Android SDK 37；Windows 下用 `gradlew.bat`。
 - 有 GitHub Actions CI（`.github/workflows/ci.yml`，在 JDK 17 + Android SDK 37 上跑单元测试）；没有 pre-commit 配置。
 
@@ -180,7 +180,7 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 
 - **图标只用 `material-icons-core`**：扩展图标在 `ui/icons/PocketVmIcons.kt`（15 个 `ImageVector`）。不要再引 `material-icons-extended`：Debug APK 实测会多约 30 MB，且 dex 编译变慢。
 - **控制台高频状态**：日志/串口走 `VmViewModel.consoleLog: StateFlow<ConsoleLogState>`，性能采样走 `VmViewModel.metricsByVm: StateFlow<Map<String, VmMetrics?>>`，都不要塞回 `UiState`；`tickLog` 只在 `consoleActive` 时读日志/串口。列表/详情/控制台按需收集 metrics，根界面不再因 1Hz 采样重组。
-- 本机 `.\gradlew.bat :app:testDebugUnitTest` 可直接跑全部纯 JVM 单测（当前 59 套件 / 516 用例，6 个依赖宿主机 `qemu-img`/`qemu-io` 的用例按 `assumeTrue` 跳过）；Windows 32K 命令行限制由 `gradlew.bat` 的 PATH 净化 + `Test` 任务的 Manifest Pathing Jar 解决。
+- 本机 `.\gradlew.bat :app:testDebugUnitTest` 可直接跑全部纯 JVM 单测（当前 59 套件 / 517 用例，6 个依赖宿主机 `qemu-img`/`qemu-io` 的用例按 `assumeTrue` 跳过）；Windows 32K 命令行限制由 `gradlew.bat` 的 PATH 净化 + `Test` 任务的 Manifest Pathing Jar 解决。
 
 ## 仓库状态与发布
 

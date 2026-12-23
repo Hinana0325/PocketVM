@@ -25,6 +25,7 @@ import dev.pocketvm.diagnostics.DiagSnapshot
 import dev.pocketvm.diagnostics.DiagnosticsExporter
 import dev.pocketvm.diagnostics.LogTail
 import dev.pocketvm.diagnostics.LogTailReader
+import dev.pocketvm.diagnostics.MilestoneTimeline
 import dev.pocketvm.diagnostics.ProcessHealth
 import dev.pocketvm.diagnostics.ProcStats
 import dev.pocketvm.diagnostics.QmpProbe
@@ -184,6 +185,13 @@ class VmSession @Inject constructor(
     private val _diagEvents = MutableStateFlow<List<DiagEvent>>(emptyList())
     val diagEvents: StateFlow<List<DiagEvent>> = _diagEvents.asStateFlow()
 
+    /**
+     * 本次启动的里程碑时间线（iDroid #7）：每次 start 新建，失败时用来回答
+     * 「卡在哪一步」，退出后随诊断包以 `vm/timeline.txt` 发布。
+     */
+    @Volatile
+    private var timeline: MilestoneTimeline? = null
+
     private val watchdog = VmWatchdogController(
         scope = scope,
         layout = layout,
@@ -320,6 +328,12 @@ class VmSession @Inject constructor(
         // 一次用户启动只生成一个 sessionId：降级阶梯内所有 attempt 共用，
         // 报表靠它把「一次启动」和「单次 attempt（runId）」分开。
         val sessionId = UUID.randomUUID().toString().take(8)
+        // 里程碑时间线（iDroid #7）：每次启动新建一份，QEMU 路径在预检完成 /
+        // 进程拉起 / QMP 就绪 / 进程退出各打一点；Apple 与 AVF 分支只留
+        // 「启动开始」，失败摘要仍能如实说「尚未到达第一个里程碑」。
+        val tl = MilestoneTimeline(System.currentTimeMillis())
+        tl.mark("启动开始", System.currentTimeMillis())
+        timeline = tl
         // 新一次运行必须丢弃上一次的看门狗快照/事件，避免跨运行混用。
         _diag.value = null
         _diagEvents.value = emptyList()
@@ -406,6 +420,7 @@ class VmSession @Inject constructor(
             is PreflightResult.Failed -> return@withLock preflight.outcome
             is PreflightResult.Ready -> preflight.plan
         }
+        tl.mark("预检完成", System.currentTimeMillis())
 
         val vmDir = layout.vmDir(config.id)
         val iso = config.isoPath?.let(::File)
@@ -455,9 +470,13 @@ class VmSession @Inject constructor(
                         qemuProcess = process
                         activeVmId = config.id
                     }
+                    // 拉起与 QMP 就绪分开记：卡在这两点之间通常是客机固件/机器
+                    // 初始化太慢或直接崩，而不是 App 没 fork 出去。
+                    tl.mark("QEMU 已拉起", System.currentTimeMillis())
                 }
 
                 override fun healthy(attempt: HealthyAttempt) {
+                    tl.mark("QMP 就绪", System.currentTimeMillis())
                     qmp = attempt.client
                     _state.value = VmRuntimeState.Running(
                         vmId = config.id,
@@ -723,11 +742,15 @@ class VmSession @Inject constructor(
         }
     }
 
+    /** 当前（或最近一次）启动的里程碑文案；本次进程还没启动过时返回 null。 */
+    fun timelineText(): String? =
+        timeline?.takeIf { it.snapshot().isNotEmpty() }?.render()
+
     fun exportDiagnostics(vmId: String, config: VmConfig? = null): Result<File> =
-        diagnostics.export(vmId, environmentSummary, config)
+        diagnostics.export(vmId, environmentSummary, config, timelineText())
 
     fun previewDiagnostics(vmId: String, config: VmConfig? = null): dev.pocketvm.diagnostics.DiagnosticsPreview =
-        diagnostics.preview(vmId, config)
+        diagnostics.preview(vmId, config, timelineText())
 
     /**
      * Feeds the performance dashboard once a second.
@@ -922,6 +945,7 @@ class VmSession @Inject constructor(
 
     private suspend fun awaitExit(process: Process, manifest: RunManifest, logFile: File) {
         val code = withContext(Dispatchers.IO) { process.waitFor() }
+        timeline?.mark("进程退出", System.currentTimeMillis())
         // Identity check: a quick stop→start cycle may have installed a *new*
         // process and QMP client already. This coroutine only settles the run
         // it actually watched; the new session owns the shared fields now.
@@ -1080,8 +1104,13 @@ class VmSession @Inject constructor(
     }
 
     private fun fail(vmId: String, message: String, hint: String? = null): LaunchOutcome {
-        _state.value = VmRuntimeState.Failed(vmId, message, hint)
-        return LaunchOutcome.Failed(message, hint)
+        // 时间线先记下失败点，再让上屏文案指名「卡在「X」之后」——用户看到的
+        // 不是一句孤立的报错，而是启动走到第几步才断的（iDroid #7）。
+        val tl = timeline
+        tl?.mark("失败", System.currentTimeMillis())
+        val summary = tl?.failureSummary(message) ?: message
+        _state.value = VmRuntimeState.Failed(vmId, summary, hint)
+        return LaunchOutcome.Failed(summary, hint)
     }
 
     private fun deviceMemoryMb(): Long {

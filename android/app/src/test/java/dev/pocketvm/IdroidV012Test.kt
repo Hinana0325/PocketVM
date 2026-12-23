@@ -4,6 +4,7 @@ import dev.pocketvm.core.model.RunManifest
 import dev.pocketvm.diagnostics.EnvironmentFacts
 import dev.pocketvm.diagnostics.FailureHistory
 import dev.pocketvm.runtime.CapabilityProbe
+import dev.pocketvm.runtime.MemoryPressure
 import dev.pocketvm.runtime.ProbeSeverity
 import dev.pocketvm.runtime.ProbeStatus
 import dev.pocketvm.runtime.vnc.Rect
@@ -44,6 +45,7 @@ class IdroidV012Test {
             littleCores = listOf(0, 1, 2, 3),
             thermalStatus = 2,
             batteryWhitelisted = false,
+            memoryPressure = MemoryPressure.advice(900),
             storageRoot = "/storage/emulated/0/Android/data/dev.pocketvm.debug/files",
             storageFreeMb = 42000,
             executorLine = "见 qemu-probe.txt",
@@ -56,11 +58,15 @@ class IdroidV012Test {
         assertTrue(facts.contains("performanceCores=4,5,6,7"))
         assertTrue(facts.contains("efficiencyCores=0,1,2,3"))
         assertTrue(facts.contains("avf=不可用"))
+        // 内存压力等级随包发布：900 MB 落在 SEVERE 档（低于 1024 MB 下限）。
+        assertTrue(facts.contains("memoryPressure=SEVERE"))
+        assertTrue(facts.contains("可暂停后台虚拟机保前台"))
 
         // 读不到的事实必须写 unknown/未采集，不能留空或猜值。
         val bare = EnvironmentFacts().render()
         assertTrue(bare.contains("thermalStatus=unknown"))
         assertTrue(bare.contains("batteryWhitelisted=unknown"))
+        assertTrue(bare.contains("memoryPressure=unknown"))
         assertTrue(bare.contains("executor=未采集"))
     }
 

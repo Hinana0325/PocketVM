@@ -9,6 +9,7 @@ import dev.pocketvm.runtime.BatteryOptimization
 import dev.pocketvm.runtime.ChildProcessLimit
 import dev.pocketvm.runtime.CpuTopology
 import dev.pocketvm.runtime.DeviceInfo
+import dev.pocketvm.runtime.MemoryPressure
 import dev.pocketvm.runtime.NetworkFacts
 import dev.pocketvm.runtime.NetworkInfo
 import dev.pocketvm.runtime.ThermalPolicy
@@ -46,6 +47,8 @@ data class EnvironmentFacts(
     val totalMemMb: Long = 0,
     val availMemMb: Long = 0,
     val lowMemory: Boolean = false,
+    /** 内存压力分级（绝对下限三档，不用百分比）；含该档处置口径，仅诊断不自动处置。 */
+    val memoryPressure: String = "unknown",
     /** App 自己的 Java 堆上限（Android 17 的 App 内存上限是另一回事，读不到就如实缺省）。 */
     val memoryClassMb: Int = 0,
     val largeMemoryClassMb: Int = 0,
@@ -92,6 +95,7 @@ data class EnvironmentFacts(
         appendLine("totalMemMb=$totalMemMb")
         appendLine("availMemMb=$availMemMb")
         appendLine("lowMemory=$lowMemory")
+        appendLine("memoryPressure=$memoryPressure")
         appendLine("javaHeapMb=$memoryClassMb largeJavaHeapMb=$largeMemoryClassMb")
         appendLine("# cpu 拓扑（vCPU 绑核依据：性能核跑 vCPU，温控降档切能效核）")
         appendLine("cpuCores=$cpuCores")
@@ -176,6 +180,14 @@ object DiagnosticsEnvironment {
             totalMemMb = mem.totalMem / (1024 * 1024),
             availMemMb = mem.availMem / (1024 * 1024),
             lowMemory = mem.lowMemory,
+            // 读不到总内存说明 getMemoryInfo 失败，此时 availMem 是 0，直接算会
+            // 得出「400 多 MB 可用」这种假结论，宁可写 unknown。
+            memoryPressure = if (mem.totalMem > 0) {
+                runCatching { MemoryPressure.advice(mem.availMem / (1024 * 1024)) }
+                    .getOrDefault("unknown")
+            } else {
+                "unknown"
+            },
             memoryClassMb = am?.memoryClass ?: 0,
             largeMemoryClassMb = am?.largeMemoryClass ?: 0,
             cpuCores = Runtime.getRuntime().availableProcessors(),
