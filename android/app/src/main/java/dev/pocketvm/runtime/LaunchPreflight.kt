@@ -34,6 +34,8 @@ internal data class LaunchPlan(
     val tpmSocketPath: String?,
     val vncPort: Int,
     val bootImage: File?,
+    /** 安装盘「按任意键」提示是否自动回车（空盘从 ISO 启动才开，见 [CdBootPrompt]）。 */
+    val cdPromptAuto: Boolean,
     val notes: List<String>,
 )
 
@@ -144,6 +146,10 @@ internal class LaunchPreflight(
         val binary = probe.usable
             ?: return failed("未找到可执行的 QEMU。", probe.abortReason)
 
+        // 虚拟盘此刻的写入量（置备前）：既决定要不要重置变量存储，也决定安装盘
+        // 「按任意键」提示要不要自动应答（见 CdBootPrompt.autoAnswerEnabled）。
+        val diskUsedBefore = if (disk.isFile) disk.length() else 0L
+
         // When booting from CD, start with a clean UEFI variable store. A previously
         // installed OS (e.g. Windows) leaves its BootOrder — "Windows Boot Manager"
         // etc. — persisted in vars.fd, which then outranks the freshly mounted CD
@@ -155,6 +161,20 @@ internal class LaunchPreflight(
                 notes += "已从 CD 启动：重置 UEFI 变量存储，使新挂的 ISO 优先于磁盘上已安装的系统"
             }
         }
+
+        // 安装盘「Press any key to boot from CD or DVD」的自动应答只对空盘开：
+        // 固件串口一看到 CD 加载器启动就按节奏敲回车（见 SerialRescueWatcher.runCdPromptRescue）。
+        // 盘里已经装了系统时不开——那 5 秒超时正好让固件回落到硬盘上的 Windows。
+        val cdPromptAuto = CdBootPrompt.autoAnswerEnabled(config.bootFromCd, iso != null, diskUsedBefore)
+        if (cdPromptAuto) {
+            notes += "虚拟盘还没有系统：固件出现「按任意键从 CD 启动」时自动回车"
+        }
+        AgentFeed.event(
+            "cd_prompt_auto",
+            "enabled" to cdPromptAuto,
+            "diskUsedBytes" to diskUsedBefore,
+            "diskInstalled" to CdBootPrompt.looksInstalled(diskUsedBefore),
+        )
 
         hooks.preparing("准备 UEFI 固件")
         val firmware = when (val result = withContext(Dispatchers.IO) { firmwareManager.prepare(config, vars) }) {
@@ -315,6 +335,7 @@ internal class LaunchPreflight(
                 tpmSocketPath = tpmSocketPath,
                 vncPort = effectivePort,
                 bootImage = bootImage,
+                cdPromptAuto = cdPromptAuto,
                 notes = notes,
             ),
         )

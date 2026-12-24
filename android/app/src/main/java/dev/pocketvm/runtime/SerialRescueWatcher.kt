@@ -5,6 +5,7 @@ import android.net.LocalSocketAddress
 import dev.pocketvm.core.model.BootHint
 import dev.pocketvm.core.model.BootStage
 import dev.pocketvm.diagnostics.AgentFeed
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,24 +20,36 @@ import java.util.concurrent.atomic.AtomicInteger
  * 串口监听与 UEFI Shell 自动救援。
  *
  * QEMU 的 serial chardev 是 Unix socket 服务端，App 作为客户端接入后读原始
- * 字节。除了把串口写进日志，这个 watcher 还负责三件用户在手机上来不及做
- * 的事：CD 启动提示自动回车、启动设备菜单自动确认、掉进 UEFI Shell 后自动
- * 输入 `fsN:\EFI\BOOT\BOOTAA64.EFI`。
+ * 字节。除了把串口写进日志，这个 watcher 还负责四件用户在手机上来不及做
+ * 的事：Windows 安装盘「按任意键从 CD 启动」的定时回车（提示只画在画面上、
+ * 不进串口，见 [CdBootPrompt]）、启动设备菜单自动确认、掉进 UEFI Shell 后
+ * 自动输入 `fsN:\EFI\BOOT\BOOTAA64.EFI`，以及把串口文本里认得出的提示补一次
+ * 回车。
  *
- * 从 VmSession 拆出来后只依赖：进程存活、socket 路径、日志文件、阶段回调。
+ * 从 VmSession 拆出来后只依赖：进程存活、socket 路径、日志文件、阶段回调，
+ * 以及一个「往客户机键盘发一个键」的回调（QMP `send-key`）。
  * 串口输入/连接状态也由本类持有，VM 生命周期结束调用 [stop]。
  */
 class SerialRescueWatcher(
     private val scope: CoroutineScope,
     private val publishStage: (BootStage) -> Unit,
     private val onBootHint: (BootHint) -> Unit = {},
+    // 往客户机敲一个键（QMP `send-key` 的 qcode）；返回是否发送成功。
+    private val sendKey: (String) -> Boolean = { false },
 ) {
 
     private var job: Job? = null
+
+    /** 安装盘提示的定时回车（独立协程：不能挡住串口读循环）。 */
+    private var rescueJob: Job? = null
     private val generation = AtomicInteger(0)
 
     @Volatile
     private var serialOut: OutputStream? = null
+
+    /** 串口尾部快照：给独立协程里的救援判定读（String 不可变，无锁）。 */
+    @Volatile
+    private var tailSnapshot: String = ""
 
     private val live = AtomicBoolean(false)
 
@@ -55,22 +68,29 @@ class SerialRescueWatcher(
         }.isSuccess
     }
 
-    /** 取消上一个 watcher，并为本次启动接入新的串口。 */
+    /**
+     * 取消上一个 watcher，并为本次启动接入新的串口。
+     * [cdPromptAuto] 为 true 时启用安装盘「按任意键」提示的定时回车（见 [CdBootPrompt]）。
+     */
     fun start(
         process: Process,
         socketPath: String?,
         serialLog: File?,
         qemuLog: File?,
+        cdPromptAuto: Boolean = false,
     ) {
         job?.cancel()
         job = null
+        rescueJob?.cancel()
+        rescueJob = null
+        tailSnapshot = ""
         serialOut = null
         live.set(false)
         val path = socketPath ?: return
         val logFile = serialLog ?: return
         val token = generation.incrementAndGet()
         job = scope.launch(Dispatchers.IO) {
-            run(process, path, logFile, qemuLog, token)
+            run(process, path, logFile, qemuLog, token, cdPromptAuto)
         }
     }
 
@@ -79,6 +99,9 @@ class SerialRescueWatcher(
         generation.incrementAndGet()
         job?.cancel()
         job = null
+        rescueJob?.cancel()
+        rescueJob = null
+        tailSnapshot = ""
         serialOut = null
         live.set(false)
     }
@@ -89,6 +112,7 @@ class SerialRescueWatcher(
         logFile: File,
         qemuLog: File?,
         token: Int,
+        cdPromptAuto: Boolean,
     ) {
         // The chardev may not be open the instant QMP reports ready: retry.
         val socket = runCatching {
@@ -137,6 +161,7 @@ class SerialRescueWatcher(
         var shellStep = 0
         var bootPromptSeen = false
         var bootMenuSeen = false
+        var cdRescueStarted = false
         var bootHintKey: String? = null
         var lastCommandAt = 0L
         var lastCdKeyAt = 0L
@@ -168,6 +193,7 @@ class SerialRescueWatcher(
                 log?.flush()
                 // Keep only the recent tail; "Shell>" survives well within it.
                 if (serial.length > 8192) serial.delete(0, serial.length - 8192)
+                tailSnapshot = serial.toString()
                 // Anything at all on the console means firmware is executing,
                 // which is strictly more than "QEMU is up".
                 if (firstBytes) publishStage(BootStage.LOADING)
@@ -185,6 +211,20 @@ class SerialRescueWatcher(
                 }
 
                 val now = System.currentTimeMillis()
+
+                // Windows 安装盘「Press any key to boot from CD or DVD」只画在 ramfb
+                // 画面上、不进串口（下面的 CD_BOOT_PROMPT 文本兜底等不到它）。真机实测：
+                // 固件串口打出 `BdsDxe: starting Boot0002 "…USB HARDDRIVE…"` 之后只剩
+                // 几秒就 Time out（运行 15 秒的截图里已落到 No bootable option）。所以
+                // 改由这行里程碑触发定时回车（QMP send-key，USB 键盘），节奏见 CdBootPrompt。
+                // cdPromptAuto 只对「还没装好系统」的盘为 true：装好之后要让固件超时回落
+                // 到硬盘，不能把安装盘再点起来。一次启动只点一轮：安装第一阶段跑完重启
+                // 后固件会再试一次 CD，那一次不该有人按键（否则又回到安装界面）。
+                if (cdPromptAuto && !cdRescueStarted && CdBootPrompt.isCdLoaderStarting(serial)) {
+                    cdRescueStarted = true
+                    rescueJob?.cancel()
+                    rescueJob = scope.launch(Dispatchers.IO) { runCdPromptRescue(token, qemuLog) }
+                }
 
                 // Windows 安装盘从 CD 引导前会先问 "Press any key to boot from
                 // CD or DVD"，5 秒内没人按键就放弃、回落下一个启动项 —— 手机上
@@ -246,6 +286,9 @@ class SerialRescueWatcher(
             if (generation.get() == token) {
                 serialOut = null
                 live.set(false)
+                // 串口读循环自己结束了（QEMU 退出 / EOF）：剩下的回车拍子不该再敲。
+                rescueJob?.cancel()
+                rescueJob = null
             }
             // 0 bytes means the guest never wrote a single character to the
             // console — the signature of a launch that died before firmware ran.
@@ -258,6 +301,50 @@ class SerialRescueWatcher(
             )
             runCatching { log?.close() }
             runCatching { socket.close() }
+        }
+    }
+
+    /**
+     * 安装盘提示的定时回车（见 [CdBootPrompt]）。
+     *
+     * 时刻表以「串口读到 CD 加载器启动行」的那一刻为起点。每一拍先看串口有没有
+     * 出现 `: Time out`——出现了说明提示已经过去，再敲的键只会落进固件菜单或
+     * 下一个启动项，立刻收手。时刻表跑完后再等 [CdBootPrompt.VERDICT_DELAY_MS]：
+     * 仍没有超时句就当作提示被应答了（[BootStage.BOOT_PROMPT]），有就是没赶上。
+     *
+     * 起在独立协程里：sendKey / delay 会阻塞，不能挡住串口读循环（否则读不到
+     * 超时句，也收不到后面的输出）。
+     */
+    private suspend fun runCdPromptRescue(token: Int, qemuLog: File?) {
+        val startedAt = System.currentTimeMillis()
+        var sent = 0
+        try {
+            for (offset in CdBootPrompt.PRESS_OFFSETS_MS) {
+                val wait = startedAt + offset - System.currentTimeMillis()
+                if (wait > 0) delay(wait)
+                if (generation.get() != token) return
+                if (CdBootPrompt.timeoutSeen(tailSnapshot)) break
+                if (sendKey(CdBootPrompt.ENTER_QCODE)) sent++
+            }
+            delay(CdBootPrompt.VERDICT_DELAY_MS)
+            if (generation.get() != token) return
+            val missed = CdBootPrompt.timeoutSeen(tailSnapshot)
+            AgentFeed.event(
+                "serial.cd_prompt_rescue",
+                "presses" to sent,
+                "outcome" to if (missed) "missed" else "answered",
+            )
+            if (!missed && sent > 0) {
+                publishStage(BootStage.BOOT_PROMPT)
+                qemuLog?.let {
+                    appendLogMarker(it, "检测到安装盘「按任意键从 CD 启动」提示，已自动回车（$sent 次）")
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            // 同 run()：任何异常都不能逃出协程把 App 带走。
+            AgentFeed.event("serial.cd_rescue_error", "error" to t.toString())
         }
     }
 

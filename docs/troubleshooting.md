@@ -46,7 +46,7 @@
 
 | serial.log 里的行 | 含义 | 处置 |
 | --- | --- | --- |
-| `failed to start Boot0002 ...: Time out` | 从 USB CD 引导超时：固件等「Press any key to boot from CD」只有几秒，TCG 下按不到 | **这句提示只画在 VNC 画面、不进串口**，自动回车兜底救不到它；切到「画面」按 Enter 进 Boot Manager 挑设备，要重试安装盘得在提示刚出现的 5 秒内点画面 |
+| `failed to start Boot0002 ...: Time out` | 从 USB CD 引导超时：固件等「Press any key to boot from CD」只有约 5 秒，TCG 下按不到 | **这句提示只画在 VNC 画面、不进串口**：空盘从 ISO 启动时 App 会自动按节拍回车（见下），仍超时再切到「画面」按 Enter 进 Boot Manager 挑设备，或在提示刚出现的 5 秒内点「发送 Enter」 |
 | `failed to load Boot0003 ...: Not Found` | 虚拟盘里还没有可引导系统 | 先完成安装，或把镜像写入 `disk.qcow2` |
 | `No bootable option or device was found` | 上面两条的总结果：一个能引导的都没有 | 同上 |
 | `Press any key to enter the Boot Manager Menu` | 固件在等按键，不会再自己前进 | 发送 Enter，或在「画面」里点一下 |
@@ -58,6 +58,34 @@
 概览页显示「引导已停住 / 没有可引导设备：安装盘启动超时」，按提示发 Enter 后
 确实进了 `Please select boot device:` 菜单（USB HARDDRIVE / NVMe / Firmware Setup /
 Internal Shell / PXEv4），所以这条处置是真有效的，不是安慰文案。
+
+**「按任意键从 CD 启动」的自动应答（2026-12-24）**：这句提示不进串口，只能按
+**时序**救。真机时序（20:21:44 启动的那一轮，截图带运行计时）：`startedAt` +6.5 s
+串口出第一批字（`loading/starting Boot0002 "…USB HARDDRIVE…"`），+15 s 的「画面」里
+已经画完 `Press any key to boot from CD or DVD……` + `No bootable option` +
+`Press any key to enter the Boot Manager Menu`——提示窗口只有 `starting` 之后几秒、
+约 5 秒宽。所以 `SerialRescueWatcher` 一读到 `BdsDxe: starting Boot…<CD 设备>`
+（`CdBootPrompt.isCdLoaderStarting`：USB 光驱在 edk2 里叫 `USB HARDDRIVE`，scsi/ide
+叫 `CD-ROM`；NVMe 的 `…NVMe Ctrl PVMDISK0…` 不算）就按
+`CdBootPrompt.PRESS_OFFSETS_MS`（0.5 / 2 / 3.5 / 5 / 6.5 / 8 s，步长 1.5 s < 5 s 窗口）
+用 QMP `send-key ret` 敲回车（独立协程，不挡串口读循环）；每一拍前先看串口有没有
+`: Time out`（有就收手），时刻表跑完再等 2.5 s：仍无超时句记
+`serial.cd_prompt_rescue outcome=answered` 并把阶段推到「已应答安装介质提示」，
+有就记 `missed`。多按的键只落在 bootmgr 装载 WinPE 的阶段，随 `ExitBootServices`
+一起丢，不会漏进安装界面。
+
+**只在空盘开**（预检事件 `cd_prompt_auto` 的 `enabled`：`bootFromCd && iso != null &&
+虚拟盘写入 ≤ 4 GiB`，与概览页「安装完成了吗？」同一个常量 `CdBootPrompt.INSTALLED_DISK_BYTES`）。
+盘里装了系统就不按键：那 5 秒超时正好让固件回落到硬盘（NVRAM 里的 Windows Boot
+Manager / NVMe 上的 `\EFI\Boot\bootaa64.efi`）；安装第一阶段跑完重启后固件会再试一次
+CD，那一次也刻意没人按——否则会又回到安装程序。串口没接上（关了串口恢复）时的
+退化路径 `boot.qmp_fallback`（7 s / 12 s 盲敲两次）共用同一开关。
+
+排查时对 `debug/agent.jsonl`：有 `cd_prompt_auto enabled=true` 但只有
+`outcome=missed` → 节拍没赶上（把该轮 `run-*.serial.log` 与时间线发出来，改
+`PRESS_OFFSETS_MS`）；根本没有 `serial.cd_prompt_rescue` 事件 → 串口没读到
+`starting Boot…` 那一行（看 `serial.connected` / `bytes`）。**真机复验待做**：
+新 APK 跑一次空盘启动，期望 `answered` → 画面出现 `Loading files…` / Windows 安装程序。
 
 ## 点「画面」立刻闪退（NetworkOnMainThreadException）
 
@@ -174,8 +202,13 @@ qcow2 删掉文件即完全回收；guest 内删除文件不会自动缩小镜�
 或 discard/TRIM。
 
 **Windows 安装到一半重启后回到安装界面**
-启动顺序仍是 CD 优先。安装完成后在向导里关掉「从 ISO 启动」，或用 `bootFromCd=false`
-重新生成配置；UEFI 变量存储里已经有 `BootOrder` 时，pflash 会优先按 NVRAM 走。
+安装第一阶段结束重启后，固件会按 QEMU 的启动顺序再试一次 CD（`starting Boot0002 … USB HARDDRIVE`），
+Windows 安装盘又会画「Press any key to boot from CD or DVD」。安装盘提示自动应答**只对空盘开、
+且一次启动只敲一轮**：首轮已经敲过，这一次没人按键 → 5 秒超时 → 固件回落到硬盘上的 Windows。
+若真回了安装界面：先看该次启动的 `cd_prompt_auto` 事件——`diskUsedBytes` 还没超过 4 GiB 或
+`diskInstalled=false` 说明第一阶段没写完（重装）；若是盘里已有系统、又刻意想从 CD 重装，就在提示
+出现前点「发送 Enter」或切到「画面」按 Enter。安装完成后在概览页「安装完成了吗？」点
+「卸载安装介质」（清掉 ISO 并关掉「从 ISO 启动」），之后冷启动直接走 NVMe。
 
 **客户端连不上 VNC**
 先确认 VM 处于「运行中」——VNC 端口只在 QEMU 进程活着时存在。仅本机模式必须

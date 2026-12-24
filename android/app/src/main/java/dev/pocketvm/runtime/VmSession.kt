@@ -98,7 +98,13 @@ class VmSession @Inject constructor(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
-    private val serialWatcher = SerialRescueWatcher(scope, { publishStage(it) }, { publishBootHint(it) })
+    private val serialWatcher = SerialRescueWatcher(
+        scope,
+        { publishStage(it) },
+        { publishBootHint(it) },
+        // 安装盘「按任意键」提示的自动回车走 QMP send-key（USB 键盘），和 VNC 按键同一条路。
+        sendKey = { qcode -> runCatching { qmp?.sendKey(qcode) == true }.getOrDefault(false) },
+    )
     private val liveSnapshots = LiveSnapshotController { qmp }
 
     /**
@@ -511,8 +517,11 @@ class VmSession @Inject constructor(
                         attempt.serialSocketPath,
                         layout.serialLogFile(config.id, attempt.runId),
                         attempt.logFile,
+                        cdPromptAuto = plan.cdPromptAuto,
                     )
-                    if (config.bootFromCd) {
+                    if (config.bootFromCd && plan.cdPromptAuto) {
+                        // 串口没接上（关了串口恢复 / socket 没连上）时的退化路径：等不到
+                        // 「starting Boot…」那一行，只能按真机时序盲敲。空盘才敲（同一开关）。
                         scope.launch {
                             delay(7_000)
                             if (serialWatcher.isLive()) return@launch

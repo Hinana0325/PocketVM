@@ -46,11 +46,12 @@ object BootDiagnosis {
             return BootHint(
                 key = "no_boot_media_timeout",
                 label = "没有可引导设备：安装盘启动超时",
-                // 实测：这句提示只画在图形帧缓冲里，**不进串口**，所以自动回车
-                // 兜底救不到它（串口 watcher 永远等不到那句话）。处置只能落在
-                // 「画面」上，不能指给某张会自动收起的卡片。
+                // 实测：这句提示只画在图形帧缓冲里，**不进串口**，所以串口文本兜底
+                // 等不到它。现在改由「starting Boot…」那一行触发定时回车（CdBootPrompt，
+                // 空盘才开）；仍超时就说明没赶上节拍，或盘里已有系统、这里刻意不拦。
                 detail = "固件的「按任意键从 CD 启动」只出现在 VNC 画面、不经串口，5 秒内没按键就超时。" +
-                    "切到「画面」按 Enter 可进 Boot Manager 挑启动设备；要重试安装盘，得在提示刚出现时点一下画面。",
+                    "空盘启动时 App 会自动按节拍回车；仍超时就切到「画面」按 Enter 进 Boot Manager 挑启动设备，" +
+                    "或在提示刚出现时点「发送 Enter」。",
             )
         }
         if (tail.contains(NOT_FOUND)) {

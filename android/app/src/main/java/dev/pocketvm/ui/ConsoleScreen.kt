@@ -64,6 +64,7 @@ import dev.pocketvm.core.model.LaunchMode
 import dev.pocketvm.core.model.VmConfig
 import dev.pocketvm.core.model.VmPlatform
 import dev.pocketvm.core.model.VmRuntimeState
+import dev.pocketvm.runtime.CdBootPrompt
 import dev.pocketvm.runtime.SshDefaults
 import dev.pocketvm.ui.theme.Danger
 import dev.pocketvm.ui.theme.Success
@@ -626,9 +627,10 @@ private fun OverviewTab(
                     },
                 ) {
                     Text(
-                        "VNC 画面出现「Press any key to boot from CD or DVD…」时，" +
-                            "请在 5 秒内点下面的按钮发送 Enter。卡片会保留到发送成功、" +
-                            "手动关闭或 3 分钟后自动收起。",
+                        "空盘从 ISO 启动时，固件一加载安装盘，App 就会自动按节拍回车，一般不用手动点。" +
+                            "如果画面停在「Press any key to boot from CD or DVD…」没继续，或虚拟盘里已有系统、" +
+                            "想手动从 CD 启动：请在提示出现的 5 秒内点下面的按钮发送 Enter。" +
+                            "卡片会保留到发送成功、手动关闭或 3 分钟后自动收起。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1011,7 +1013,7 @@ private fun OverviewTab(
             }
         }
 
-        if (vm.isoPath != null && usedBytes > 4L * 1024 * 1024 * 1024) {
+        if (vm.isoPath != null && CdBootPrompt.looksInstalled(usedBytes)) {
             item {
                 SectionCard(
                     title = "安装完成了吗？",
@@ -1032,7 +1034,7 @@ private fun OverviewTab(
             }
         }
 
-        if (vm.isoPath != null && usedBytes <= 4L * 1024 * 1024 * 1024) {
+        if (vm.isoPath != null && !CdBootPrompt.looksInstalled(usedBytes)) {
             item {
                 SectionCard(
                     title = "引导卡在固件？",
