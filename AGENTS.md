@@ -6,7 +6,7 @@ PocketVM：在未 Root 的 arm64 Android 手机上用 QEMU TCG 跑 Windows ARM64
 
 - 当前发布版 `0.11.5-qemu11.1.2-edk2026.08`（versionCode 63，2026-12-23 发布）；Win11 已真机到桌面。0.11.5 带出内置 VNC 阶段 2/3、更新检查与能力检查 UI、诊断包预览，以及新平台 AVF（pKVM）执行层；AVF 全链路与 VNC 手势/剪贴板真机未验。0.11.4 的 iDroid 十条学习点、0.11.3 的虚拟 TPM 2.0 开关（tpm.msc）真机验证仍待做。版本历史与验证结论单点存放在 `docs/changelog.md`，不要在别处复制一份。
 - **技术栈规则**：凡有官方（Google/JetBrains）方案的地方一律用官方的，不用自写替代品。例外：QEMU 11.1.2 + edk2（Windows / x86 等没有官方通用虚拟化方案；AVF 只跑 ARM64 Linux，不能替代它）、JSch（没有官方 SSH 库）、HiddenApiBypass 6.1（AVF 的 `android.system.virtualmachine.*` 是 @SystemApi，公开 `android.jar` 里没有，只能反射并在 Application.onCreate 放开隐藏 API 例外）。
-- 平台状态与装机配方见 `docs/platforms.md`；项目全景见 `docs/project-overview.md`；阶段与版本节奏见 `docs/roadmap.md`；优化进度见 `docs/optimization-plan.md`。README 只留入口与索引，细节进对应文档、事实单点存放。
+- 平台状态与装机配方见 `docs/platforms.md`（Arch Linux ARM 客机 256 GB 盘扩容 / XFCE 桌面、无 App 的手工调试通道见 `docs/linux-guest-arch.md`）；项目全景见 `docs/project-overview.md`；阶段与版本节奏见 `docs/roadmap.md`；优化进度见 `docs/optimization-plan.md`。README 只留入口与索引，细节进对应文档、事实单点存放。
 
 ## 硬约束（动手前先读）
 

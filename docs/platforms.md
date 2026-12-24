@@ -45,6 +45,15 @@ ARM64 的一致结论，PocketVM 的默认配置与回退逻辑就是按它搭�
 9. **容量与内存**：Win11 要求 64 GB 起，建议 128 GB；内存低于 4096 MB 时
    安装程序展开镜像容易失败。
 
+## Linux（QEMU 平台：Arch Linux ARM）
+
+「Windows / Linux（UEFI）」平台（`VmPlatform.UEFI_ARM64`，QEMU TCG）跑 ARM64 Linux 已经
+真机到桌面：小米 14 Pro 上把 Arch Linux ARM 装进 256 GB 虚拟盘（`fdisk` + `resize2fs`
+在线扩容），`pacman` 装 XFCE 4.20 + LightDM 图形登录。完整步骤、踩坑与「无 App 的手工
+调试通道」（adb shell 直起 QEMU / QMP / SSH / VNC 抓帧）见
+[linux-guest-arch.md](linux-guest-arch.md)。这是手工装出来的结果，App 侧还没有 Linux
+导入向导 / 配方；AVF（pKVM）是另一条硬件加速路线，见下节。
+
 ## Android（ARM64）镜像
 
 「新建虚拟机 → 平台 → Android（ARM64）」后导入一份**可 UEFI 启动的 arm64 Android 磁盘镜像**（`.img` / `.qcow2`）。应用只是把镜像复制到 `vms/<id>/disk.qcow2`，启动时按 qcow2 魔数判断格式，固定 `virtio-gpu`、关闭光驱、内存 4 GB 起。

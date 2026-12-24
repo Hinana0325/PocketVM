@@ -67,7 +67,8 @@ cd android
 | --- | --- |
 | [docs/project-overview.md](docs/project-overview.md) | 项目全景：定位、架构图、技术栈、源码结构、里程碑 |
 | [docs/architecture.md](docs/architecture.md) | 分层、存储布局、启动时序与降级、网络、可观测性、关键决策 |
-| [docs/platforms.md](docs/platforms.md) | Windows 装机配方、Android 镜像与 GSI、iOS、Wear OS 研究结论 |
+| [docs/platforms.md](docs/platforms.md) | Windows 装机配方、Linux（QEMU/AVF）、Android 镜像与 GSI、iOS、Wear OS 研究结论 |
+| [docs/linux-guest-arch.md](docs/linux-guest-arch.md) | QEMU 平台装 Arch Linux ARM：256 GB 盘扩容、pacman 装 XFCE 桌面、无 UI 手工调试通道 |
 | [docs/changelog.md](docs/changelog.md) | 版本演进（0.6.x–0.11.5）与真机验证状态 |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 错误码、常见现象、看门狗判读、iOS 专章、抓诊断 |
 | [docs/debug-api.md](docs/debug-api.md) | 本机只读调试接口（默认关、需 token） |
