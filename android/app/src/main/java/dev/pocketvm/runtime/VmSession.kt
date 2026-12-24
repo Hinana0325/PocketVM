@@ -460,6 +460,7 @@ class VmSession @Inject constructor(
                 tpmSocketPath = plan.tpmSocketPath,
                 enableTpm = config.enableTpm,
                 bootImage = plan.bootImage,
+                unattendImage = plan.unattendImage,
                 notes = notes,
             ),
             object : QemuLaunchHooks {
@@ -518,6 +519,13 @@ class VmSession @Inject constructor(
                         layout.serialLogFile(config.id, attempt.runId),
                         attempt.logFile,
                         cdPromptAuto = plan.cdPromptAuto,
+                        // 每轮新的 CD 启动行出现时现查虚拟盘：还 ≤ 4 GiB 才再救一轮
+                        // （安装程序退出重启后还能重新进安装盘；第一阶段写完就不按）。
+                        diskStillEmpty = {
+                            runCatching {
+                                !CdBootPrompt.looksInstalled(layout.diskFile(config.id).length())
+                            }.getOrDefault(false)
+                        },
                     )
                     if (config.bootFromCd && plan.cdPromptAuto) {
                         // 串口没接上（关了串口恢复 / socket 没连上）时的退化路径：等不到

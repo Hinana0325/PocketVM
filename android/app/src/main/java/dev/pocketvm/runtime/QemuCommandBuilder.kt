@@ -89,6 +89,12 @@ data class LaunchRequest(
     val enableTpm: Boolean = false,
     /** swtpm 控制 socket 的绝对路径；由 VmSession 在启动 swtpm 后填入。 */
     val tpmSocketPath: String? = null,
+    /**
+     * Windows 安装盘自动应答盘（`autounattend.xml` 的 FAT12 镜像）路径，见 [WindowsUnattend]。
+     * 只在 xHCI 已经存在时才真的挂（[build] 里判断）：USB 全禁 / 降级到没有 USB 总线的
+     * 场景不为一颗可选的绕过盘另建一条 USB 栈。
+     */
+    val unattendImagePath: String? = null,
 )
 
 /**
@@ -270,6 +276,16 @@ class QemuCommandBuilder @Inject constructor() {
                 args += listOf("-drive", "if=none,id=cd2,media=cdrom,readonly=on,format=raw,file=${escapeOption(driverIso)}")
                 args += listOf("-device", "ide-cd,drive=cd2,bus=ahci.0")
             }
+        }
+
+        // Windows 11 安装程序的兼容性检查（TPM 2.0 / 安全启动）靠这张小盘自动绕过：
+        // 根目录的 autounattend.xml 在 windowsPE 阶段写 LabConfig 注册表。挂成第二块
+        // usb-storage（无 bootindex，不参与启动顺序）；没有 xHCI（USB 全禁或降级掉了）
+        // 或这一档压根不挂安装盘（dropMedia）就不挂——它为的是绕过检查，不是启动必需。
+        val unattend = request.unattendImagePath?.takeIf { needsUsb && mediaPath != null }
+        if (unattend != null) {
+            args += listOf("-drive", "if=none,id=aa0,media=disk,readonly=on,format=raw,file=${escapeOption(unattend)}")
+            args += listOf("-device", "usb-storage,drive=aa0,bus=xhci.0")
         }
 
         if (request.enableNet ?: request.profile.net) {

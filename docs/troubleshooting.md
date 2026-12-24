@@ -77,15 +77,28 @@ Internal Shell / PXEv4），所以这条处置是真有效的，不是安慰文�
 **只在空盘开**（预检事件 `cd_prompt_auto` 的 `enabled`：`bootFromCd && iso != null &&
 虚拟盘写入 ≤ 4 GiB`，与概览页「安装完成了吗？」同一个常量 `CdBootPrompt.INSTALLED_DISK_BYTES`）。
 盘里装了系统就不按键：那 5 秒超时正好让固件回落到硬盘（NVRAM 里的 Windows Boot
-Manager / NVMe 上的 `\EFI\Boot\bootaa64.efi`）；安装第一阶段跑完重启后固件会再试一次
-CD，那一次也刻意没人按——否则会又回到安装程序。串口没接上（关了串口恢复）时的
+Manager / NVMe 上的 `\EFI\Boot\bootaa64.efi`）。**每一轮**新的 `starting Boot…<CD>`
+行都会重新问一次虚拟盘（`CdBootPrompt.cdLoaderStartCount` 计数 + watcher 的
+`diskStillEmpty` 回调，现查 `disk.qcow2` 长度）：还 ≤ 4 GiB 才再救一轮——安装程序
+退出/崩溃重启后还能重新进安装盘；安装第一阶段写完（> 4 GiB）重启后固件再试 CD 时
+不再有人按键 → 5 秒超时 → 回落到硬盘上的 Windows。串口没接上（关了串口恢复）时的
 退化路径 `boot.qmp_fallback`（7 s / 12 s 盲敲两次）共用同一开关。
+
+串口读超时（`soTimeout=1500` 抛的 `IOException("Try again")`，EAGAIN）**不算读失败**：
+客户机（Windows）可以几分钟不写串口，旧逻辑把它数进「连续读失败 200 次」→ 启动约
+5 分钟就 `serial.closed bytes=237` 整个 watcher 退出（2026-12-24 `run-e3f7fe64` 22:15:00
+复现，之后串口日志断流也不再救援）。现在只有真正的 socket 错误才计数
+（`SerialReadErrors.isIdleTimeout`），watcher 一直活到 QEMU 退出。
 
 排查时对 `debug/agent.jsonl`：有 `cd_prompt_auto enabled=true` 但只有
 `outcome=missed` → 节拍没赶上（把该轮 `run-*.serial.log` 与时间线发出来，改
 `PRESS_OFFSETS_MS`）；根本没有 `serial.cd_prompt_rescue` 事件 → 串口没读到
-`starting Boot…` 那一行（看 `serial.connected` / `bytes`）。**真机复验待做**：
-新 APK 跑一次空盘启动，期望 `answered` → 画面出现 `Loading files…` / Windows 安装程序。
+`starting Boot…` 那一行（看 `serial.connected` / `bytes`）。
+
+**2026-12-24 真机复验（`b6db7ad`，小米 14 Pro 无线调试，`run-e3f7fe64`）**：`answered`
+生效——`serial.cd_prompt_rescue presses=6 outcome=answered` → `BootStage.BOOT_PROMPT`，
+App「画面」（内置 VNC，800x600）画出 Windows 11 安装程序。**下一道坎是兼容性检查**
+（见下节「Windows 11 安装程序提示 TPM 2.0 / 安全启动」）。
 
 ## 点「画面」立刻闪退（NetworkOnMainThreadException）
 
@@ -186,15 +199,35 @@ UEFI 在跑但没找到可启动设备。检查 ISO 是否被识别为 CD-ROM（
 选了 virtio 控制器，而安装程序没有 viostor 驱动。改回 NVMe（默认），或先用
 virtio-win ISO 加载驱动。
 
-**安装程序停在「这台电脑无法运行 Windows 11」**
-缺 TPM 2.0 / Secure Boot。0.11.3 起可在编辑页打开「虚拟 TPM 2.0」开关（swtpm 随包）；未开启时可按 Shift+F10 打开命令行：
+**安装程序停在「这台电脑无法运行 Windows 11」/「这台电脑当前不能满足 Windows 11 系统要求」**
+
+缺 TPM 2.0 / Secure Boot。真机（小米 14 Pro，2026-12-24）的原文是「该电脑必须支持 TPM 2.0。
+该电脑必须支持安全启动。」——这台 ARM virt 机默认没跑 swtpm、固件也不是 Secure Boot 构建，
+两项都过不了；点「关闭」退出后机器重启回固件，表现为「开机后 10 分钟自己重启、随后卡死」。
+
+**现在默认自动绕过**：预检为 Windows 安装盘（`bootFromCd && ISO 文件名带 win && !usbDisabled`）
+生成一张 1.44 MB 的 FAT12 镜像 `files/internal/unattend.img`（`runtime/WindowsUnattend.kt`：
+根目录 `autounattend.xml`；windowsPE 阶段 `RunSynchronous` 三条 `reg add
+HKLM\SYSTEM\Setup\LabConfig …`：`BypassTPMCheck` / `BypassSecureBootCheck` /
+`BypassSecureBoot`；另有 `<DynamicUpdate><Enable>false</Enable></DynamicUpdate>` 跳过
+「检查更新」——WinPE 阶段没有网卡驱动，不关掉会停在空白转圈页，2026-12-24 第一轮复验
+就这样挂了 18 分钟），启动后挂成第二块 usb-storage（`id=aa0`，无 bootindex，不参与启动
+顺序）。安装程序自己会读可移动介质根目录的答案文件，在兼容性检查之前就把注册表写好——
+不需要键盘、不抢焦点。预检记 `win_compat_bypass` 事件（`enabled` / `bytes`），概览页备注
+「Windows 安装盘要 TPM 2.0 / 安全启动：已挂自动应答盘…」。除这三条注册表命令之外不带
+任何别的无人值守设置：选版本、分区、OOBE 照旧是交互界面。
+
+自动绕过没生效时：看 `win_compat_bypass`——`enabled=false` 带 `error` 是镜像没写成；
+`enabled=true` 但安装程序仍报，看该轮 `attempt.start` 的 argv 里有没有 `id=aa0` 的盘
+（该档 `dropMedia` 或没有 xHCI 时不挂）。仍要手动的话：编辑页打开「虚拟 TPM 2.0」开关
+（0.11.3 起，swtpm 随包——只解决 TPM 一项，Secure Boot 仍差），或 Shift+F10 打开命令行：
 
 ```
 reg add HKLM\SYSTEM\Setup\LabConfig /v BypassTPMCheck /t REG_DWORD /d 1 /f
 reg add HKLM\SYSTEM\Setup\LabConfig /v BypassSecureBootCheck /t REG_DWORD /d 1 /f
 ```
 
-关掉窗口返回上一步再继续。注意这需要键盘输入能力（P1）。
+关掉窗口返回上一步再继续。注意手动办法需要键盘输入能力（P1）。
 
 **虚拟磁盘占满了手机存储**
 确认 `disk.qcow2` 是 qcow2 而不是 raw（控制台里看「虚拟盘已用」是否远小于配置容量）。
@@ -203,8 +236,10 @@ qcow2 删掉文件即完全回收；guest 内删除文件不会自动缩小镜�
 
 **Windows 安装到一半重启后回到安装界面**
 安装第一阶段结束重启后，固件会按 QEMU 的启动顺序再试一次 CD（`starting Boot0002 … USB HARDDRIVE`），
-Windows 安装盘又会画「Press any key to boot from CD or DVD」。安装盘提示自动应答**只对空盘开、
-且一次启动只敲一轮**：首轮已经敲过，这一次没人按键 → 5 秒超时 → 固件回落到硬盘上的 Windows。
+Windows 安装盘又会画「Press any key to boot from CD or DVD」。安装盘提示自动应答**每轮都现查
+虚拟盘**（`diskStillEmpty`：≤ 4 GiB 才算空）：第一阶段已把内容写进盘（> 4 GiB），这一次
+没人按键 → 5 秒超时 → 固件回落到硬盘上的 Windows。若第一阶段没写完（盘仍 ≤ 4 GiB，例如
+安装程序提前退出重启）会再敲一轮，重新进安装盘。
 若真回了安装界面：先看该次启动的 `cd_prompt_auto` 事件——`diskUsedBytes` 还没超过 4 GiB 或
 `diskInstalled=false` 说明第一阶段没写完（重装）；若是盘里已有系统、又刻意想从 CD 重装，就在提示
 出现前点「发送 Enter」或切到「画面」按 Enter。安装完成后在概览页「安装完成了吗？」点

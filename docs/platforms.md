@@ -37,9 +37,10 @@ ARM64 的一致结论，PocketVM 的默认配置与回退逻辑就是按它搭�
    「受信任的发布者」。之后可把显示切回 virtio-gpu（1280x800）。
 8. **TPM 2.0**：0.11.3 起内置软件 TPM（swtpm 0.10.2 进程管理 + 自编开 TPM2 的
    edk2 2026.08 固件为默认），编辑页「虚拟 TPM 2.0」开关（默认关）已落地，属 0.11.4
-   发布版内容、真机 `tpm.msc`/`Get-Tpm` 验证待做；旧版 0.11.0 发布包不模拟 TPM，原版
-   Win11 会停在「这台电脑无法运行 Windows 11」，Shift+F10 + 注册表 `LabConfig`
-   绕过（或换 Win10 ARM64）。
+   发布版内容、真机 `tpm.msc`/`Get-Tpm` 验证待做。默认关着时原版 Win11 会停在
+   「这台电脑当前不能满足 Windows 11 系统要求（TPM 2.0 / 安全启动）」——main（未发版）
+   起从 Windows 安装盘启动时预检自动挂一张 `autounattend.xml` 应答盘（`WindowsUnattend`），
+   在兼容性检查前写 `LabConfig` 绕过，不需要再 Shift+F10（见 `docs/troubleshooting.md`）。
 9. **容量与内存**：Win11 要求 64 GB 起，建议 128 GB；内存低于 4096 MB 时
    安装程序展开镜像容易失败。
 

@@ -78,6 +78,24 @@ class CdBootPromptTest {
         assertFalse(CdBootPrompt.isCdLoaderStarting(""))
         assertFalse(CdBootPrompt.isCdLoaderStarting("=== PocketVM serial console capture ===\n"))
         assertFalse(CdBootPrompt.timeoutSeen(""))
+        assertEquals(0, CdBootPrompt.cdLoaderStartCount(""))
+    }
+
+    /**
+     * 真机一轮里那一行只出现一次 → 计数 1；机器自己重启（安装程序退出 → 复位）后固件
+     * 又打一行 → 计数 2。watcher 靠「次数变多」认出「固件又点了一次安装盘」，对每一轮
+     * 重新问虚拟盘是否还空（见 SerialRescueWatcher.run）。
+     */
+    @Test
+    fun `cd loader start count increments once per firmware boot attempt`() {
+        assertEquals(1, CdBootPrompt.cdLoaderStartCount(realDeviceNoBoot))
+
+        val restarted = realDeviceNoBoot + "\n" + realDeviceNoBoot
+        assertEquals(2, CdBootPrompt.cdLoaderStartCount(restarted))
+
+        // NVMe 的 starting 行不算进 CD 启动次数。
+        val nvme = "BdsDxe: starting Boot0003 \"UEFI QEMU NVMe Ctrl PVMDISK0 1\" from PciRoot(0x0)/Pci(0x2,0x0)/NVMe(0x1,00-00-00-00-00-00-00-00)\r\n"
+        assertEquals(1, CdBootPrompt.cdLoaderStartCount(nvme + "\n" + realDeviceNoBoot))
     }
 
     /**

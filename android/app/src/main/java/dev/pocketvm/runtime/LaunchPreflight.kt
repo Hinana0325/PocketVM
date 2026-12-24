@@ -36,6 +36,8 @@ internal data class LaunchPlan(
     val bootImage: File?,
     /** 安装盘「按任意键」提示是否自动回车（空盘从 ISO 启动才开，见 [CdBootPrompt]）。 */
     val cdPromptAuto: Boolean,
+    /** Windows 安装盘自动应答盘（autounattend.xml 的 FAT12 镜像），见 [WindowsUnattend]。 */
+    val unattendImage: File?,
     val notes: List<String>,
 )
 
@@ -175,6 +177,31 @@ internal class LaunchPreflight(
             "diskUsedBytes" to diskUsedBefore,
             "diskInstalled" to CdBootPrompt.looksInstalled(diskUsedBefore),
         )
+
+        // Windows 11 安装盘在 WinPE 里先做兼容性检查（TPM 2.0 / 安全启动）：这台
+        // ARM virt 机两样都没有，安装程序会停在「这台电脑当前不能满足 Windows 11
+        // 系统要求」。预检时生成一张 1.44 MB 的 FAT12 盘（根目录 autounattend.xml，
+        // windowsPE 阶段写 LabConfig 注册表），启动后挂成第二块 USB 盘——安装程序
+        // 自己会读，不需要人工 Shift+F10。见 WindowsUnattend。
+        var unattendImage: File? = null
+        if (WindowsUnattend.shouldAttach(config.bootFromCd, iso != null, iso?.name, config.usbDisabled)) {
+            val written = withContext(Dispatchers.IO) {
+                runCatching {
+                    layout.unattendImageFile.also { it.writeBytes(WindowsUnattend.buildFloppyImage()) }
+                }
+            }
+            unattendImage = written.getOrNull()
+            if (unattendImage != null) {
+                notes += "Windows 安装盘要 TPM 2.0 / 安全启动：已挂自动应答盘，安装程序会跳过这两项检查"
+            }
+            AgentFeed.event(
+                "win_compat_bypass",
+                "enabled" to (unattendImage != null),
+                "file" to unattendImage?.absolutePath,
+                "bytes" to (unattendImage?.length() ?: 0L),
+                "error" to written.exceptionOrNull()?.toString(),
+            )
+        }
 
         hooks.preparing("准备 UEFI 固件")
         val firmware = when (val result = withContext(Dispatchers.IO) { firmwareManager.prepare(config, vars) }) {
@@ -336,6 +363,7 @@ internal class LaunchPreflight(
                 vncPort = effectivePort,
                 bootImage = bootImage,
                 cdPromptAuto = cdPromptAuto,
+                unattendImage = unattendImage,
                 notes = notes,
             ),
         )

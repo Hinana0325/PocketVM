@@ -11,6 +11,7 @@ import dev.pocketvm.runtime.LaunchRequest
 import dev.pocketvm.runtime.QemuCommandBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -441,5 +442,50 @@ class QemuCommandBuilderTest {
         val args = builder.build(request().copy(displayDevice = DisplayDevice.VIRTIO_GPU))
         assertTrue(args.any { it == "virtio-gpu-pci" })
         assertFalse("ramfb 与 virtio-gpu 不并存", args.any { it == "ramfb" })
+    }
+
+    @Test
+    fun `windows unattend floppy rides a second usb-storage on xhci without bootindex`() {
+        val args = builder.build(request().copy(unattendImagePath = "/data/internal/unattend.img"))
+        val drive = args.firstOrNull { it.contains("id=aa0") }
+        assertNotNull("应有 id=aa0 的 raw 只读盘", drive)
+        assertTrue(drive!!.contains("file=/data/internal/unattend.img"))
+        assertTrue(drive.contains("readonly=on"))
+        assertTrue(drive.contains("format=raw"))
+
+        val dev = args.firstOrNull { it.startsWith("usb-storage,drive=aa0") }
+        assertEquals("usb-storage,drive=aa0,bus=xhci.0", dev)
+        assertFalse("应答盘不参与启动顺序", dev!!.contains("bootindex"))
+        // xHCI 必须先于应答盘声明，否则 QEMU 报 Bus 'xhci.0' not found。
+        val xhci = args.indexOf("qemu-xhci,id=xhci")
+        assertTrue(xhci in 0 until args.indexOf(dev))
+        // 光驱仍是唯一带 bootindex 的 usb-storage。
+        assertTrue(args.any { it == "usb-storage,drive=cd0,bus=xhci.0,bootindex=1" })
+    }
+
+    @Test
+    fun `no unattend image means no extra usb drive`() {
+        val args = builder.build(request())
+        assertFalse(args.any { it.contains("id=aa0") })
+    }
+
+    @Test
+    fun `unattend floppy is skipped when usb is disabled`() {
+        val args = builder.build(
+            request().copy(usbDisabled = true, unattendImagePath = "/data/internal/unattend.img"),
+        )
+        assertFalse(args.any { it.contains("id=aa0") })
+        assertFalse(args.any { it.startsWith("qemu-xhci") })
+    }
+
+    @Test
+    fun `unattend floppy is skipped when the profile drops media`() {
+        val args = builder.build(
+            request().copy(
+                profile = LaunchProfile.MINIMAL_NO_MEDIA,
+                unattendImagePath = "/data/internal/unattend.img",
+            ),
+        )
+        assertFalse(args.any { it.contains("id=aa0") })
     }
 }

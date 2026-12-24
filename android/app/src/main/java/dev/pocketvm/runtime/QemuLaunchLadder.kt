@@ -32,6 +32,8 @@ internal data class QemuLaunchRequest(
     val tpmSocketPath: String?,
     val enableTpm: Boolean,
     val bootImage: File?,
+    /** Windows 安装盘自动应答盘（autounattend.xml 的 FAT12 镜像），见 [WindowsUnattend]。 */
+    val unattendImage: File?,
     val notes: MutableList<String>,
 )
 
@@ -187,6 +189,7 @@ internal class QemuLaunchLadder(
                     // 降级阶梯之前拿到，见 startLocked 开头的 TPM 段。
                     enableTpm = request.enableTpm,
                     tpmSocketPath = tpmSocketPath,
+                    unattendImagePath = request.unattendImage?.absolutePath,
                 ),
             )
 

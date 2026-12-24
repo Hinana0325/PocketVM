@@ -58,6 +58,13 @@ class VmStorageLayout @Inject constructor(@ApplicationContext context: Context) 
     /** QEMU's control socket. Internal storage only - see [internalRoot]. */
     val runDir: File get() = File(internalRoot, "run").apply { mkdirs() }
 
+    /**
+     * Windows 安装盘自动应答盘（`autounattend.xml` 的 FAT12 镜像，1.44 MB）。
+     * 启动前由 LaunchPreflight 重新生成；内容与 VM 无关，所有虚拟机共用一份。
+     * 放内部存储：只是运行期产物，不该混进外部存储的虚拟机目录或诊断包。
+     */
+    val unattendImageFile: File get() = File(internalRoot, "unattend.img")
+
     fun vmDir(vmId: String): File = dir("vms/${safeVmId(vmId)}")
 
     fun diskFile(vmId: String): File = File(vmDir(vmId), "disk.qcow2")

@@ -66,25 +66,33 @@ object CdBootPrompt {
         bootFromCd && isoPresent && !looksInstalled(diskUsedBytes)
 
     /**
-     * 串口尾部里是否出现了「固件正在启动 CD 加载器」那一行。
+     * 串口尾部里「固件正在启动 CD 加载器」那一行出现了几次。
      *
      * 只认 `BdsDxe: starting BootXXXX "<描述>"` 且描述里带 CD 设备关键字：
      * NVMe 上的磁盘启动项（`UEFI QEMU NVMe Ctrl PVMDISK0 1`）与只有 `loading`
      * 的行都不算。
+     *
+     * 次数而不是布尔：每一行新的 `starting Boot…<CD>` 都是固件又去点了一次安装盘
+     * （首轮引导、安装程序退出/重启后的第二轮……），watcher 据此对每一轮重新判断
+     * 虚拟盘是否还空着（见 SerialRescueWatcher.run）。
      */
-    fun isCdLoaderStarting(tail: CharSequence): Boolean {
+    fun cdLoaderStartCount(tail: CharSequence): Int {
+        var count = 0
         var from = 0
         while (from < tail.length) {
             val at = tail.indexOf(STARTING, from)
-            if (at < 0) return false
+            if (at < 0) break
             var end = at
             while (end < tail.length && tail[end] != '\n' && tail[end] != '\r') end++
             val line = tail.subSequence(at, end)
-            if (CD_DEVICE_HINTS.any { line.contains(it) }) return true
+            if (CD_DEVICE_HINTS.any { line.contains(it) }) count++
             from = end + 1
         }
-        return false
+        return count
     }
+
+    /** 串口尾部里是否出现了「固件正在启动 CD 加载器」那一行。 */
+    fun isCdLoaderStarting(tail: CharSequence): Boolean = cdLoaderStartCount(tail) > 0
 
     /** 串口尾部是否已经有 CD 启动项超时句（时刻表没赶上提示，或没人按键）。 */
     fun timeoutSeen(tail: CharSequence): Boolean = tail.contains(TIMEOUT_MARK)

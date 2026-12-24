@@ -51,6 +51,14 @@ class SerialRescueWatcher(
     @Volatile
     private var tailSnapshot: String = ""
 
+    /**
+     * 虚拟盘此刻是否还空着（≤ 4 GiB，与 [CdBootPrompt.looksInstalled] 同口径）。
+     * 每出现一条新的 `starting Boot…<CD>` 行（新一轮 CD 引导）问一次：还空才再救
+     * 一轮；已经写进内容就收手，让那 5 秒超时把固件放回硬盘上的系统。
+     */
+    @Volatile
+    private var diskStillEmpty: () -> Boolean = { false }
+
     private val live = AtomicBoolean(false)
 
     /** 串口终端是否已连上。 */
@@ -71,6 +79,7 @@ class SerialRescueWatcher(
     /**
      * 取消上一个 watcher，并为本次启动接入新的串口。
      * [cdPromptAuto] 为 true 时启用安装盘「按任意键」提示的定时回车（见 [CdBootPrompt]）。
+     * [diskStillEmpty] 在每轮新的 CD 启动行出现时调用：返回 false（盘里已经有内容）就不按。
      */
     fun start(
         process: Process,
@@ -78,6 +87,7 @@ class SerialRescueWatcher(
         serialLog: File?,
         qemuLog: File?,
         cdPromptAuto: Boolean = false,
+        diskStillEmpty: () -> Boolean = { false },
     ) {
         job?.cancel()
         job = null
@@ -86,6 +96,7 @@ class SerialRescueWatcher(
         tailSnapshot = ""
         serialOut = null
         live.set(false)
+        this.diskStillEmpty = diskStillEmpty
         val path = socketPath ?: return
         val logFile = serialLog ?: return
         val token = generation.incrementAndGet()
@@ -104,6 +115,7 @@ class SerialRescueWatcher(
         tailSnapshot = ""
         serialOut = null
         live.set(false)
+        diskStillEmpty = { false }
     }
 
     private suspend fun run(
@@ -161,7 +173,8 @@ class SerialRescueWatcher(
         var shellStep = 0
         var bootPromptSeen = false
         var bootMenuSeen = false
-        var cdRescueStarted = false
+        // 已经处理过的 `starting Boot…<CD>` 行条数：每多一条 = 固件又点了一次安装盘。
+        var cdStartsHandled = 0
         var bootHintKey: String? = null
         var lastCommandAt = 0L
         var lastCdKeyAt = 0L
@@ -174,11 +187,13 @@ class SerialRescueWatcher(
                 // LocalSocket reports a read timeout as IOException("Try
                 // again") (EAGAIN), not as SocketTimeoutException, so catching
                 // only SocketTimeoutException let it escape the coroutine and
-                // killed the whole app. Bounded, so a permanently broken
-                // socket cannot spin here forever.
+                // killed the whole app. 读超时是常态（客户机可以几分钟不写串口），
+                // 归 SerialReadErrors.isIdleTimeout；只有别的读异常才计数，200 次
+                // 封顶，免得一个坏掉的 socket 在这里空转。
                 val n = try {
                     input.read(bytes)
                 } catch (t: Throwable) {
+                    if (SerialReadErrors.isIdleTimeout(t)) continue
                     if (++consecutiveReadFailures > 200) break
                     delay(50)
                     continue
@@ -218,12 +233,23 @@ class SerialRescueWatcher(
                 // 几秒就 Time out（运行 15 秒的截图里已落到 No bootable option）。所以
                 // 改由这行里程碑触发定时回车（QMP send-key，USB 键盘），节奏见 CdBootPrompt。
                 // cdPromptAuto 只对「还没装好系统」的盘为 true：装好之后要让固件超时回落
-                // 到硬盘，不能把安装盘再点起来。一次启动只点一轮：安装第一阶段跑完重启
-                // 后固件会再试一次 CD，那一次不该有人按键（否则又回到安装界面）。
-                if (cdPromptAuto && !cdRescueStarted && CdBootPrompt.isCdLoaderStarting(serial)) {
-                    cdRescueStarted = true
-                    rescueJob?.cancel()
-                    rescueJob = scope.launch(Dispatchers.IO) { runCdPromptRescue(token, qemuLog) }
+                // 到硬盘，不能把安装盘再点起来。
+                // 每多一条新的 `starting Boot…<CD>` 行 = 固件又点了一次安装盘（首次引导、
+                // 安装程序退出/重启后的第二轮……）。每一轮都重新问 diskStillEmpty()：
+                // 还空才救；已经写进内容（> 4 GiB）就不按——安装第一阶段跑完重启后固件
+                // 会再试一次 CD，那一次没人按键 → 5 秒超时 → 回落到硬盘上的 Windows。
+                if (cdPromptAuto) {
+                    val cdStarts = CdBootPrompt.cdLoaderStartCount(serial)
+                    if (cdStarts > cdStartsHandled) {
+                        cdStartsHandled = cdStarts
+                        if (diskStillEmpty()) {
+                            rescueJob?.cancel()
+                            rescueJob = scope.launch(Dispatchers.IO) { runCdPromptRescue(token, qemuLog) }
+                        }
+                    } else if (cdStarts < cdStartsHandled) {
+                        // 串口 8 KB 尾巴把旧行挤掉了：计数跟着回落，免得同一行被算两次。
+                        cdStartsHandled = cdStarts
+                    }
                 }
 
                 // Windows 安装盘从 CD 引导前会先问 "Press any key to boot from
