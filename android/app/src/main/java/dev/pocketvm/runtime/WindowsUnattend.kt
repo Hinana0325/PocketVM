@@ -21,6 +21,20 @@ object WindowsUnattend {
     /** 安装程序在可移动介质根目录找的答案文件名。 */
     const val FILE_NAME = "autounattend.xml"
 
+    /**
+     * 是否真的把应答盘挂给安装程序。**2026-12-24 深夜第二轮真机复验后默认关**：
+     * ① 挂上应答盘（含 `<DynamicUpdate><Enable>false</Enable>`，`run-197fcd18`）：安装程序
+     *    不再报 TPM / 安全启动，但停在**空白转圈页**（上一步/下一步置灰；14 分钟无进展、
+     *    vCPU ≈ 107%、串口停在 277 字节无新输出）。
+     * ② 把应答盘整个摘掉再跑（`run-e0810c8e`）：**没有应答盘也停在同一张空白转圈页**
+     *    （16 分钟后用户停止，vCPU ≈ 93%、串口同为 277 字节）。
+     *
+     * 所以「应答盘让 24H2 改走 ConX 安装体验（`SetupPrep.exe /boot`）才转圈」的假设已被
+     * 证伪——转圈与应答盘无关，根因还没查清。代码与单测保留（应答盘确实把报错页挡掉了），
+     * 默认先不挂，等转圈根因查清再启用。
+     */
+    const val ATTACH_ENABLED = false
+
     /** FAT12 1.44 MB 软盘的几何：2880 扇区 × 512 字节（无分区表的 superfloppy，Windows 认）。 */
     const val IMAGE_BYTES = 2880 * 512
 

@@ -183,8 +183,15 @@ internal class LaunchPreflight(
         // 系统要求」。预检时生成一张 1.44 MB 的 FAT12 盘（根目录 autounattend.xml，
         // windowsPE 阶段写 LabConfig 注册表），启动后挂成第二块 USB 盘——安装程序
         // 自己会读，不需要人工 Shift+F10。见 WindowsUnattend。
+        //
+        // 但现在默认不挂（ATTACH_ENABLED=false）：2026-12-24 深夜第二轮真机里，挂着它
+        // （run-197fcd18）和摘掉它（run-e0810c8e）都停在 Windows 安装程序的空白转圈页
+        // →「应答盘触发 ConX 安装体验」的假设被证伪，转圈与应答盘无关，等根因查清再说。
+        // 见 WindowsUnattend。
         var unattendImage: File? = null
-        if (WindowsUnattend.shouldAttach(config.bootFromCd, iso != null, iso?.name, config.usbDisabled)) {
+        if (WindowsUnattend.ATTACH_ENABLED &&
+            WindowsUnattend.shouldAttach(config.bootFromCd, iso != null, iso?.name, config.usbDisabled)
+        ) {
             val written = withContext(Dispatchers.IO) {
                 runCatching {
                     layout.unattendImageFile.also { it.writeBytes(WindowsUnattend.buildFloppyImage()) }

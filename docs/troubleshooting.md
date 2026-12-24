@@ -205,21 +205,24 @@ virtio-win ISO 加载驱动。
 该电脑必须支持安全启动。」——这台 ARM virt 机默认没跑 swtpm、固件也不是 Secure Boot 构建，
 两项都过不了；点「关闭」退出后机器重启回固件，表现为「开机后 10 分钟自己重启、随后卡死」。
 
-**现在默认自动绕过**：预检为 Windows 安装盘（`bootFromCd && ISO 文件名带 win && !usbDisabled`）
-生成一张 1.44 MB 的 FAT12 镜像 `files/internal/unattend.img`（`runtime/WindowsUnattend.kt`：
+**自动绕过应答盘（当前默认不挂）**：预检为 Windows 安装盘（`bootFromCd && ISO 文件名带 win && !usbDisabled`）
+时可以生成一张 1.44 MB 的 FAT12 镜像 `files/internal/unattend.img`（`runtime/WindowsUnattend.kt`：
 根目录 `autounattend.xml`；windowsPE 阶段 `RunSynchronous` 三条 `reg add
 HKLM\SYSTEM\Setup\LabConfig …`：`BypassTPMCheck` / `BypassSecureBootCheck` /
-`BypassSecureBoot`；另有 `<DynamicUpdate><Enable>false</Enable></DynamicUpdate>` 跳过
-「检查更新」——WinPE 阶段没有网卡驱动，不关掉会停在空白转圈页，2026-12-24 第一轮复验
-就这样挂了 18 分钟），启动后挂成第二块 usb-storage（`id=aa0`，无 bootindex，不参与启动
-顺序）。安装程序自己会读可移动介质根目录的答案文件，在兼容性检查之前就把注册表写好——
-不需要键盘、不抢焦点。预检记 `win_compat_bypass` 事件（`enabled` / `bytes`），概览页备注
-「Windows 安装盘要 TPM 2.0 / 安全启动：已挂自动应答盘…」。除这三条注册表命令之外不带
-任何别的无人值守设置：选版本、分区、OOBE 照旧是交互界面。
+`BypassSecureBoot`；另有 `<DynamicUpdate><Enable>false</Enable></DynamicUpdate>`），启动后挂成
+第二块 usb-storage（`id=aa0`，无 bootindex，不参与启动顺序）。安装程序自己会读可移动介质
+根目录的答案文件，在兼容性检查之前就把注册表写好——不需要键盘、不抢焦点。
 
-自动绕过没生效时：看 `win_compat_bypass`——`enabled=false` 带 `error` 是镜像没写成；
-`enabled=true` 但安装程序仍报，看该轮 `attempt.start` 的 argv 里有没有 `id=aa0` 的盘
-（该档 `dropMedia` 或没有 xHCI 时不挂）。仍要手动的话：编辑页打开「虚拟 TPM 2.0」开关
+**2026-12-24 深夜第二轮真机复验后默认不挂**（`WindowsUnattend.ATTACH_ENABLED = false`）：
+挂着应答盘那轮（`run-197fcd18`）TPM / 安全启动报错页确实没有再出现，但安装程序停在
+**空白转圈页**（上一步/下一步置灰，14 分钟无进展）；把应答盘整个摘掉再跑一轮
+（`run-e0810c8e`）——**同一张空白转圈页照样出现**（16 分钟后用户停止）。所以「应答盘让
+24H2 改走 ConX 安装体验才转圈」的假设被证伪：转圈与应答盘无关，根因还没查清。应答盘
+代码与单测保留，等根因解决后再启用。
+
+要临时打开挂盘路径：把 `ATTACH_ENABLED` 改回 `true` 重新打包，看 `win_compat_bypass`
+事件（`enabled` / `bytes`；默认关时不会记）与该轮 `attempt.start` 的 argv 里有没有
+`id=aa0` 的盘（`dropMedia` 或没有 xHCI 时不挂）。仍要手动绕的话：编辑页打开「虚拟 TPM 2.0」开关
 （0.11.3 起，swtpm 随包——只解决 TPM 一项，Secure Boot 仍差），或 Shift+F10 打开命令行：
 
 ```

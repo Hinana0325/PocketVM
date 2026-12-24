@@ -71,6 +71,12 @@ class WindowsUnattendTest {
     }
 
     @Test
+    fun `attaching the answer floppy stays off by default while setup spins`() {
+        // 挂/不挂应答盘都停在空白转圈页（run-197fcd18 / run-e0810c8e，2026-12-24 深夜）。
+        assertFalse(WindowsUnattend.ATTACH_ENABLED)
+    }
+
+    @Test
     fun `attach gate only for windows iso booted from cd with usb enabled`() {
         assertTrue(
             WindowsUnattend.shouldAttach(
