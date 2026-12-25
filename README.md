@@ -6,10 +6,13 @@ Kotlin/Compose 只做配置、状态与进程监督；QEMU 是独立进程，崩
 见 [docs/roadmap.md](docs/roadmap.md)。
 
 > **当前状态：0.11.5 已发布**（2026-12-23；QEMU 11.1.2 / edk2 2026.08）。
-> Windows 11 ARM64 已在真机完成从安装到桌面的全流程（见
-> [docs/changelog.md](docs/changelog.md) 的验证状态）。0.11.5 带出内置 VNC 阶段 2/3（手势/功能键/剪贴板）、
+> 真机已验证两条到桌面的路径：预装优化好的 Windows 11 ARM64 磁盘导入后启动到桌面，
+> 以及 Arch Linux ARM 在 QEMU 里装到 XFCE 桌面（2026-12-25，见下图）。
+> **还没通的是在手机上从原版 Win11 ISO 全新安装**：2026-12-24 真机复验停在空白转圈页
+> （挂不挂 TPM/安全启动绕过应答盘都一样，根因待查）。细节见
+> [docs/changelog.md](docs/changelog.md) 的验证状态。0.11.5 带出内置 VNC 阶段 2/3（手势/功能键/剪贴板）、
 > 更新检查与能力检查 UI、诊断包预览，以及新平台 **AVF（pKVM）执行层**（跑 ARM64 Linux，
-> 不能跑 Windows），均含单测、真机验证待做。
+> 不能跑 Windows），均含单测、真机验证待做；目标机小米 14 Pro 实测无 pKVM，AVF 在该机不可用。
 
 ![小米 14 Pro 上 PocketVM 启动 Arch Linux ARM：XFCE 4.20 桌面](docs/images/arch-xfce-desktop.jpg)
 
@@ -38,7 +41,8 @@ cd android
 
 | 能力 | 状态 |
 | --- | --- |
-| QEMU 11.1.2 + edk2 2026.08（TCG，动态 PIE） | 已编入 APK；Win11 真机到桌面 |
+| QEMU 11.1.2 + edk2 2026.08（TCG，动态 PIE） | 已编入 APK；预装 Win11 盘导入后真机到桌面，手机上从 ISO 全新安装仍停在转圈页（2026-12-24） |
+| Linux（QEMU，Arch Linux ARM） | 真机到 XFCE 桌面（2026-12-25，手工装机，App 内暂无 Linux 导入向导） |
 | 配置校验 + 中文错误提示、启动降级阶梯、QMP 优雅关机 | 已实现 |
 | qcow2 磁盘置备（精简置备）与 qcow2 ⇄ raw 转换 | 已实现；转换真机验证待做 |
 | UEFI pflash code/vars 管理 | 已实现 |
@@ -48,7 +52,7 @@ cd android
 | 客户机网络（user 模式 NAT + hostfwd） | 已实现 |
 | Android（ARM64）镜像导入、GSI 组件拼装 | 实验阶段，未到 boot_completed |
 | iPhone 11（iOS，Inferno 执行层） | 卡在 data-protection panic，需重新 restore |
-| Linux（AVF 加速，pKVM 硬件虚拟化） | main 未发版；已实现，真机未验证（需设备支持 AVF + adb 授予两个开发态权限，仅 ARM64 Linux）；小米 14 Pro 实测该机无 pKVM（Gunyah 占 EL2），见 [platforms.md](docs/platforms.md) 的「真机探测结论」 |
+| Linux（AVF 加速，pKVM 硬件虚拟化） | 0.11.5 已发版；已实现，支持 pKVM 的设备上真机未验证（需设备支持 AVF + adb 授予两个开发态权限，仅 ARM64 Linux）；小米 14 Pro 实测该机无 pKVM（Gunyah 占 EL2），见 [platforms.md](docs/platforms.md) 的「真机探测结论」 |
 | Navigation Compose、Room、Hilt、WorkManager | 0.11.0 已实现 |
 | TPM 2.0（swtpm）、多机同跑、快照、VM 复制、调试接口 | 已实现（TPM 开关 0.11.3 起）；真机验证待做 |
 | GPU / KVM 加速 | 不在范围（KVM 仅只读探测）；AVF（pKVM）另见「Linux（AVF 加速）」平台 |
