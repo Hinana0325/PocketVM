@@ -1,6 +1,6 @@
 # TPM 与磁盘导出真机验证短单
 
-适用：小米 14 Pro，工作分支 `feat/tpm-disk-entry` 构建的包。构建通过不等于真机可用，
+适用：小米 14 Pro，main（已合并 `feat/tpm-disk-entry`，含 qcow2 导出 raw 入口）构建的包。构建通过不等于真机可用，
 以下逐项在真机确认后才算通过。
 
 ## 1. 虚拟 TPM 2.0
