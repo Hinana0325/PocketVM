@@ -11,6 +11,10 @@ Kotlin/Compose 只做配置、状态与进程监督；QEMU 是独立进程，崩
 > 更新检查与能力检查 UI、诊断包预览，以及新平台 **AVF（pKVM）执行层**（跑 ARM64 Linux，
 > 不能跑 Windows），均含单测、真机验证待做。
 
+![小米 14 Pro 上 PocketVM 启动 Arch Linux ARM：XFCE 4.20 桌面](docs/images/arch-xfce-desktop.jpg)
+
+*真机截图（小米 14 Pro / Android 17，PocketVM 0.11.5）：Arch Linux ARM 装进 256 GB 虚拟盘，用 pacman 装好 XFCE 4.20 桌面。做法见 [docs/linux-guest-arch.md](docs/linux-guest-arch.md)。*
+
 ## 快速开始
 
 安装（推荐）：去 [Releases](https://github.com/Hinana0325/PocketVM/releases/tag/v0.11.5)
