@@ -58,6 +58,13 @@ class DiskConverter @Inject constructor(
         val fits: Boolean get() = freeBytes >= neededFreeBytes
     }
 
+    /** 导出式转换的结果：独立 raw 文件，原 qcow2 盘不动。 */
+    data class ExportResult(
+        val file: File,
+        val virtualBytes: Long,
+        val actualBytes: Long,
+    )
+
     /**
      * 当前磁盘格式。只看魔数，不调 qemu-img，所以可以安全地在 UI 刷新时同步调用。
      *
@@ -162,6 +169,65 @@ class DiskConverter @Inject constructor(
         }
     }
 
+    /**
+     * qcow2 → raw 导出式转换：生成独立的 [EXPORT_FILE_NAME]，原盘一个字节不动，
+     * 也不替换 VM 当前磁盘。raw 会按虚拟容量占存储，调用前必须让用户显式确认。
+     *
+     * 失败保留原状：先写临时文件，校验通过才改名为导出文件；导出文件已存在时
+     * 直接拒绝，绝不覆盖。VM 运行中同样拒绝（与 [convert] 一致）。
+     */
+    suspend fun exportRaw(vmId: String): Result<ExportResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val plan = plan(vmId, Format.RAW).getOrThrow()
+            require(plan.from == Format.QCOW2) { "当前磁盘不是 qcow2，不需要导出为 raw" }
+            require(plan.fits) {
+                "空间不足：raw 导出需要约 ${plan.neededFreeBytes} 字节，可用 ${plan.freeBytes} 字节"
+            }
+            val exe = qemu.resolveQemuImg(layout) ?: error("缺少 qemu-img，无法转换")
+
+            val disk = plan.source
+            val target = File(disk.parentFile, EXPORT_FILE_NAME)
+            require(!target.exists()) {
+                "导出文件已存在（${target.name}），为避免覆盖请先移走或删除它再重试"
+            }
+            val tmp = File(disk.parentFile, "$EXPORT_FILE_NAME.convert")
+            tmp.delete()
+
+            val startedAt = System.currentTimeMillis()
+            AgentFeed.event("disk.export_raw.start", "vm" to vmId)
+
+            val (code, out) = runQemuImg(
+                exe,
+                "convert",
+                "-f", Format.QCOW2.qemuName,
+                "-O", Format.RAW.qemuName,
+                disk.absolutePath,
+                tmp.absolutePath,
+                timeoutSec = CONVERT_TIMEOUT_SEC,
+            )
+            if (code != 0 || !tmp.isFile) {
+                tmp.delete()
+                error("qemu-img convert 失败（exit=$code）：${out.take(300)}；原 qcow2 未改动")
+            }
+            val info = queryInfo(exe, tmp)
+            if (info == null || info.format != Format.RAW) {
+                tmp.delete()
+                error("导出完成但校验失败（读不回 raw 信息）；原 qcow2 未改动")
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                error("导出文件上位失败（重命名失败）；原 qcow2 未改动")
+            }
+            AgentFeed.event(
+                "disk.export_raw.done",
+                "vm" to vmId,
+                "actualBytes" to info.actualBytes,
+                "elapsedMs" to (System.currentTimeMillis() - startedAt),
+            )
+            ExportResult(file = target, virtualBytes = info.virtualBytes, actualBytes = info.actualBytes)
+        }
+    }
+
     // ---------- internals ----------
 
     private fun requireStopped(vmId: String) {
@@ -200,7 +266,10 @@ class DiskConverter @Inject constructor(
         runQemuImgProcess(process, timeoutSec)
     }.getOrElse { t -> -1 to (t.message ?: t.javaClass.simpleName) }
 
-    private companion object {
+    companion object {
+        /** 导出式 raw 的固定文件名，与 VM 当前磁盘 disk.qcow2 并存，互不覆盖。 */
+        const val EXPORT_FILE_NAME = "disk-export.raw"
+
         /** 12 GB 的盘在 TCG 手机上转换可能十几分钟，给足余量。 */
         const val CONVERT_TIMEOUT_SEC = 1800L
     }

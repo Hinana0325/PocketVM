@@ -50,6 +50,13 @@ class DiskConverterPlanTest {
         assertEquals(4_000, plan.neededFreeBytes)
     }
 
+    @Test
+    fun `export raw uses a separate file name that never replaces the source disk`() {
+        // 导出式转换的硬约束：目标与原盘 disk.qcow2 不是同一个文件。
+        assertEquals("disk-export.raw", DiskConverter.EXPORT_FILE_NAME)
+        assertFalse(DiskConverter.EXPORT_FILE_NAME == "disk.qcow2")
+    }
+
     private fun plan(
         from: DiskConverter.Format = DiskConverter.Format.RAW,
         to: DiskConverter.Format = DiskConverter.Format.QCOW2,

@@ -105,6 +105,27 @@ class SnapshotViewModel @Inject constructor(
         }
     }
 
+    /**
+     * qcow2 → raw 导出：生成独立 disk-export.raw，原 qcow2 不动、不替换当前磁盘。
+     * raw 按虚拟容量占存储，界面已让用户显式确认后才调这里。
+     */
+    fun exportRaw() {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = "正在导出 raw 镜像（大磁盘可能要几分钟，请勿退出）…") }
+            val result = converter.exportRaw(vmId)
+            _state.update {
+                it.copy(
+                    busy = null,
+                    notice = result.exceptionOrNull()?.let { e -> "导出失败：${e.message}" }
+                        ?: result.getOrNull()?.let { r ->
+                            "已导出 raw：${r.file.name}（约 ${r.actualBytes / 1024 / 1024} MB），原 qcow2 已保留"
+                        },
+                )
+            }
+            refresh()
+        }
+    }
+
     fun create(label: String) {
         viewModelScope.launch {
             val result = manager.create(vmId, label.trim())
