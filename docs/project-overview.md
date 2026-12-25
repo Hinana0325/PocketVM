@@ -150,7 +150,7 @@ sequenceDiagram
 | Android W^X：filesDir 不可执行 | QEMU 改名 `lib*.so`，放 jniLibs，`useLegacyPackaging=true` | 0.6.x |
 | 静态链接 bionic 自举 SIGSEGV | 动态 PIE，由 `/system/bin/linker64` 加载 | 0.6.x |
 | ARMv9 PAC 跨线程协程 SIGILL | PAC-free 协程切换补丁（patch-qemu-pac.py） | 0.10.10 |
-| 16 KB 页设备 linker64 拒绝加载 | PT_LOAD 对齐 0x4000 | 0.10.17 |
+| 16 KB 页设备 linker64 拒绝加载 | 全部随包 `.so`（含 Alpine 链依赖）PT_LOAD 对齐/同余 0x4000；jniLibs + 最终 APK 双重门禁；**16 KB 真机未验** | 0.10.17 / main |
 | MIUI cgroup 冻结导致"停摆" | H4 采样间隙检测 + 电池白名单引导 | 0.10.29 |
 | PID 获取反射在 ART 上失效 | `/proc` 扫描兜底（ppid + cmdline） | 0.10.8 |
 
@@ -158,9 +158,9 @@ sequenceDiagram
 
 ## 测试
 
-- **57 个测试套件、498 个纯 JVM 用例**（6 个依赖宿主机 `qemu-img` / `qemu-io` 的用例按 `assumeTrue` 跳过），无 Robolectric / `androidTest`
+- **测试数量以 `:app:testDebugUnitTest` 实跑为准**（2026-12-25 实跑：65 套件 / 561 用例 / 0 失败 / 6 个依赖宿主机 `qemu-img` / `qemu-io` 的用例按 `assumeTrue` 跳过），无 Robolectric / `androidTest`
 - CI：GitHub Actions（JDK 17 + Android SDK 37）
-- 本机自检：`scripts/verify.sh`（架构/测试/APK 结构）
+- 本机自检：`scripts/verify.sh`（架构 / 16 KB 页对齐 / 测试 / APK 结构）
 - Windows 本机可直接运行 `.\gradlew.bat :app:testDebugUnitTest`：`gradlew.bat` 清理 PATH 未闭合双引号，`Test` 任务用 Manifest Pathing Jar 规避 32K 命令行限制
 
 ---

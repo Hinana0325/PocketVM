@@ -124,8 +124,36 @@ object CapabilityProbe {
     }
 
     /**
+     * 内核页大小：只做告知（警告级、永不拦启动）。16 KB 页设备要求所有打包 .so 的
+     * PT_LOAD 按 0x4000 对齐——这件事由构建门禁 `verifyElfPageAlign` /
+     * `verifyPackagedElfPageAlign` 拦截，运行时在这里把设备页大小摆出来，方便对照诊断包。
+     */
+    fun pageSizeItem(pageSizeKb: Long): ProbeItem {
+        val label = "页大小"
+        return when (pageSizeKb) {
+            4L -> ProbeItem(
+                "pageSize", label, ProbeSeverity.WARNING, ProbeStatus.PASS,
+                "4 KB 页设备；对按 16 KB 对齐的原生库向后兼容",
+            )
+            16L -> ProbeItem(
+                "pageSize", label, ProbeSeverity.WARNING, ProbeStatus.PASS,
+                "16 KB 页设备；内置原生库已按 16 KB 对齐（打包门禁校验）",
+            )
+            in 1L..15L -> ProbeItem(
+                "pageSize", label, ProbeSeverity.WARNING, ProbeStatus.PASS,
+                "${pageSizeKb} KB 页设备",
+            )
+            else -> ProbeItem(
+                "pageSize", label, ProbeSeverity.WARNING, ProbeStatus.UNKNOWN,
+                "${pageSizeKb} KB 页设备，超出 4/16 KB 验证范围（可能无法加载 16 KB 对齐的原生库）",
+            )
+        }
+    }
+
+    /**
      * 把环境探测（执行层是否真能跑）与各 VM 的内存申请拼成一份报告：
      * 执行层是必填（真测失败才拦），内存逐 VM 是警告（不硬拦、提示降级）。
+     * [pageSizeKb] 传 null 表示尚未检测到（不显示该项），与「读不到页大小」区分。
      */
     fun environmentReport(
         deviceMemoryMb: Long,
@@ -134,9 +162,11 @@ object CapabilityProbe {
         vms: List<Pair<String, Int>> = emptyList(),
         avf: dev.pocketvm.runtime.avf.AvfCapabilities.Readiness? = null,
         batteryWhitelisted: Boolean? = null,
+        pageSizeKb: Long? = null,
     ): ProbeReport {
         val items = mutableListOf<ProbeItem>()
         items += executorItem(executorReady, executorDetail)
+        if (pageSizeKb != null) items += pageSizeItem(pageSizeKb)
         if (avf != null) items += avfItem(avf)
         // 调用方没提供这项事实（纯逻辑测试、或拿不到 PowerManager）时不上屏，
         // 与「已检查但未知」区分开；需要显式「未知」时直接调 [batteryItem]。

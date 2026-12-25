@@ -25,6 +25,11 @@ bash scripts/install-qemu.sh                 # 产物拷进 jniLibs/arm64-v8a/
 - 5–10 分钟 / 24 核，`.build-qemu/` 有几个 GB（已 gitignore）。**没让重建就别重建。**
 - 脚本头部的注释是必须踩过的坑（SONAME、`DT_RUNPATH=$ORIGIN`、为什么不能 `-static`），改参数前先读。
 - 产物是**改名成 `.so` 的 ELF 可执行文件**，AGP 只打包 `lib*.so`，所以每个依赖都被 patchelf 动过。
+- **16 KB 页对齐**：`build-qemu-android*.sh` 带 `-Wl,-z,max-page-size=16384`，Inferno 的 Alpine 链依赖
+  （`libgmp` / `libhogweed` / `liblzfse` / `libnettle` / `libpng16` / `libtasn1` / `libpvm-probe`）
+  没有该参数，装进 `jniLibs/arm64-v8a/` 后要跑
+  `python3 scripts/elf-page-align.py --fix android/app/src/main/jniLibs/arm64-v8a`，再 `--verify`；
+  `install-qemu.sh` 拷贝完会自动 `--check`，不通过直接失败。
 
 ## 2. APK
 
@@ -39,6 +44,14 @@ cd android                      # Gradle 根是 android/，不是仓库根
 - `jniLibs.useLegacyPackaging = true`：Android 10+ 的 W^X 只允许执行 `nativeLibraryDir` 里的文件，去掉就整条启动链断掉。
 - `minSdk = 30`：`memfd_create` 的下限。
 
+**16 KB 页门禁**：`preBuild` 前的 `verifyElfPageAlign` 检查 `src/main/jniLibs/arm64-v8a/` 下全部 `.so`；
+`assembleDebug` / `assemblePerf` / `assembleRelease` 之后分别由
+`verifyDebugApkElfPageAlign` / `verifyPerfApkElfPageAlign` / `verifyReleaseApkElfPageAlign` 复查最终 APK 里
+**全部** `lib/*/*.so`——除了 jniLibs 的 18 个，还包括依赖 AAR 自带的 `libandroidx.graphics.path.so`、
+`libdatastore_shared_counter.so`（当前共 20 个）。只要任何一个 PT_LOAD 的 `p_align < 0x4000` 或
+`(p_vaddr - p_offset) % 0x4000 != 0`，构建失败并列出具体库与段；必须重新构建对应变体才能更新
+`outputs/apk/` 下的产物（旧 `app-perf.apk` 曾因未重建而残留 7 个 0x1000 的库）。
+
 `versionCode` / `versionName` 是给用户判断"手机上是哪一版"用的，格式 `<版本>-qemu<QEMU 版本>-edk<edk2 版本>`，当前为 `0.11.5-qemu11.1.2-edk2026.08`（versionCode 63）。**换了执行层或固件必须同时改对应段**，否则日志和 APK 对不上号；版本号由 PM 在合并时统一升，分支内不要改。
 
 ## 3. 提交前自检
@@ -47,7 +60,10 @@ cd android                      # Gradle 根是 android/，不是仓库根
 bash scripts/verify.sh
 ```
 
-检查执行层架构、跑纯 JVM 单元测试、核对 APK 的 `extractNativeLibs=true`。它是 bash-only，依赖 `file` 与 `aapt2`，按 `${ANDROID_HOME:-/opt/android-sdk}` 找 SDK——Windows 上用 Git Bash / WSL，别在 PowerShell 里跑。
+检查执行层架构、16 KB 页对齐（`elf-page-align.py --verify` 查 jniLibs 与 `outputs/apk/` 下各 APK）、
+跑纯 JVM 单元测试、核对 APK 的 `extractNativeLibs=true`。它是 bash-only，依赖 `file`、`aapt2`
+与 `python3`（缺 python 时只警告、跳过对齐检查，Gradle 门禁仍会拦），按
+`${ANDROID_HOME:-/opt/android-sdk}` 找 SDK——Windows 上用 Git Bash / WSL，别在 PowerShell 里跑。
 
 ## 4. 真机
 

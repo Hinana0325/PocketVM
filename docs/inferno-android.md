@@ -96,6 +96,12 @@ Inferno 是 GPLv3（QEMU 衍生部分）+ AGPLv3（项目自有代码）的混�
 - `libtasn1 / liblzfse / libpng16 / libgmp / libnettle / libhogweed` 改名为
   `lib*.so`、改 SONAME、把调用方的 `DT_NEEDED` 换成无版本号名字；
 - `patchelf --set-rpath '$ORIGIN'`；
+- **16 KB 页对齐**：Inferno 本体带 `-Wl,-z,max-page-size=16384`（见上表），但从 Alpine 链取来的
+  `libtasn1 / liblzfse / libpng16 / libgmp / libnettle / libhogweed` 没有这个参数（实测 `p_align=0x1000`），
+  放进 `jniLibs/arm64-v8a/` 后必须跑
+  `python3 scripts/elf-page-align.py --fix android/app/src/main/jniLibs/arm64-v8a`，再
+  `--verify` 复核；漏了会在 16 KB 页设备上被 linker64 以 `empty/misaligned PT_LOAD` 拒绝，
+  构建前 `verifyElfPageAlign` 也会拦下（详见 [troubleshooting.md](troubleshooting.md)「16 KB 页设备」）；
 - `assets/qemu-ios/` 放 `icons/`（开机图）与 `keymaps/`，首次启动解压到
   `files/qemu/share-ios`，启动时 `-L` 指过去。
 

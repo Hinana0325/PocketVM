@@ -64,3 +64,15 @@ echo
 echo "产物目录：$DEST"
 echo "下一步：cd android && ./gradlew :app:assembleDebug"
 echo "注意：build.gradle.kts 必须保留 jniLibs.useLegacyPackaging = true，否则 so 不会解压到磁盘。"
+
+# 16 KB 页对齐门禁：换/新增任何 .so 后都要过（Gradle verifyElfPageAlign 构建前还会再拦一次）。
+PYTHON_BIN="$(command -v python3 || command -v python || true)"
+if [ -n "$PYTHON_BIN" ]; then
+    if ! "$PYTHON_BIN" "$ROOT/scripts/elf-page-align.py" --check "$DEST"; then
+        echo "[err] jniLibs 里有不满足 16 KB 页对齐的 .so；先重排再构建：" >&2
+        echo "      python3 scripts/elf-page-align.py --fix android/app/src/main/jniLibs/arm64-v8a" >&2
+        exit 1
+    fi
+else
+    echo "[warn] 找不到 python3，跳过 16 KB 对齐检查；构建前 Gradle verifyElfPageAlign 仍会拦截" >&2
+fi

@@ -60,6 +60,35 @@ else
     warn "还没有 $JNI，跳过（P0 未打包执行层）"
 fi
 
+echo "== 16 KB 页对齐"
+PYTHON_BIN="$(command -v python3 || command -v python || true)"
+if [ -n "$PYTHON_BIN" ]; then
+    if [ -d "$JNI" ] && ls "$JNI"/*.so >/dev/null 2>&1; then
+        if ALIGN_OUT="$("$PYTHON_BIN" "$ROOT/scripts/elf-page-align.py" --verify "$JNI" 2>&1)"; then
+            ok "jniLibs 全部满足 16 KB 页对齐（$(ls "$JNI"/*.so | wc -l | tr -d ' ') 个 .so，--verify 严格复核）"
+        else
+            bad "jniLibs 存在不满足 16 KB 页对齐的库（重排：python scripts/elf-page-align.py --fix android/app/src/main/jniLibs/arm64-v8a）："
+            printf '%s\n' "$ALIGN_OUT" | grep -E '失败|^[[:space:]]+-' | sed 's/^/    /'
+        fi
+    else
+        warn "没有 $JNI/*.so，跳过 16 KB 页对齐检查"
+    fi
+    # APK 里还有依赖自带的 .so（不在 jniLibs 里），逐个按 APK 复核。
+    for apk in "$ANDROID/app/build/outputs/apk/perf/app-perf.apk" \
+               "$ANDROID/app/build/outputs/apk/debug/app-debug.apk" \
+               "$ANDROID/app/build/outputs/apk/release/app-release.apk"; do
+        [ -f "$apk" ] || continue
+        if ALIGN_OUT="$("$PYTHON_BIN" "$ROOT/scripts/elf-page-align.py" --verify "$apk" 2>&1)"; then
+            ok "$(basename "$apk") 内所有 .so 满足 16 KB 页对齐（含依赖自带的库）"
+        else
+            bad "$(basename "$apk") 内存在不满足 16 KB 页对齐的 .so（或 APK 过期，重新构建对应变体）："
+            printf '%s\n' "$ALIGN_OUT" | grep -E '失败|^[[:space:]]+-' | sed 's/^/    /'
+        fi
+    done
+else
+    warn "找不到 python3/python，跳过 16 KB 页对齐检查（Gradle verifyElfPageAlign 与 assemble 后的 verifyDebugApkElfPageAlign / verifyPerfApkElfPageAlign 仍会拦截）"
+fi
+
 echo "== 单元测试"
 TEST_LOG="${TMPDIR:-/tmp}/pocketvm-test.log"
 

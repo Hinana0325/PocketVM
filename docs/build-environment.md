@@ -47,7 +47,7 @@ cd android
 ./gradlew :app:testDebugUnitTest            # 纯 JVM 单测
 ./gradlew :app:assemblePerf -PpvmSideBySide=true   # 侧载用 APK
 cd ..
-bash scripts/verify.sh                      # 提交前自检（执行层架构 + 单测 + APK 属性）
+bash scripts/verify.sh                      # 提交前自检（执行层架构 + 16KB 页对齐 + 单测 + APK 属性）
 ```
 
 产物：`android/app/build/outputs/apk/perf/app-perf.apk`。
@@ -93,4 +93,6 @@ rm -rf ~/.local/share/pocketvm-build
 - `platform-tools` 未固定小版本（sdkmanager 取最新），`aapt2` 与 `platform 37` 固定。
 - 首次构建会下载 Gradle 发行版与全部依赖，耗时明显长于后续增量构建。
 - 构建前 `verifyQemuPacPatch` 会校验执行层 PAC 补丁 SHA256；重建 QEMU 后忘记补丁会直接构建失败，这是预期门禁。
+- 16 KB 页对齐也是构建门禁：`preBuild` 前的 `verifyElfPageAlign` 查 jniLibs，`assembleDebug` / `assemblePerf` / `assembleRelease` 之后的 `verifyDebugApkElfPageAlign` / `verifyPerfApkElfPageAlign` / `verifyReleaseApkElfPageAlign` 再查最终 APK 内全部 `.so`（含依赖自带的库）；`verify.sh` 需要 `python3`（或 `python`）才能跑 `scripts/elf-page-align.py --verify`，找不到时会警告并跳过，但 Gradle 门禁仍会拦截。
+- 换/新增任何 `.so` 后先跑 `python scripts/elf-page-align.py --check android/app/src/main/jniLibs/arm64-v8a`，不满足用 `--fix` 重排；`scripts/test_elf_page_align.py` 是脚本自测。
 - APK 的 `perf`/`debug` 变体使用 debug 签名，仅用于侧载；没有配置 release 签名与发布流水线。

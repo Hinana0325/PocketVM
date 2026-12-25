@@ -723,7 +723,7 @@ fun ReadinessBanner(
                     when (e.staticExec) {
                         true -> "通过"
                         false -> "失败：本机无法运行静态二进制"
-                        null -> "未打包探针"
+                        null -> "未执行（未打包或与页大小不兼容）"
                     },
                 )
                 KeyValueRow("路径", e.binaryPath ?: e.detail ?: "—")

@@ -134,3 +134,10 @@ InfernoFSPatcher。**不要写成「iOS 已经能启动」。**
 - 要真正显示需移植 Android 图形栈（minigbm + drm_hwcomposer + 软件 GL，或把 goldfish
   设备搬进 QEMU），是多天的平台级工程，不是 App 侧能解决的，所以暂未提供手表机型。
 
+## 16 KB 页设备（宿主页大小）
+
+- 小米 14 Pro（SM8650）内核页大小是 4 KB（2026-12-23 真机 `getconf PAGESIZE` = 4096），没有官方 16 KB 切换包，PocketVM 在它上面按 4 KB 兼容运行。
+- 随包 18 个 jniLibs `.so`（QEMU / Inferno 执行层、依赖库、`libpvm-probe.so`）与 APK 里依赖自带的 2 个 `.so` 均已满足 `p_align >= 0x4000` 且 `p_offset ≡ p_vaddr (mod 0x4000)`；门禁见 `verifyElfPageAlign`（jniLibs）与 `verifyDebugApkElfPageAlign` / `verifyPerfApkElfPageAlign`（最终 APK），脚本 `scripts/elf-page-align.py`。
+- **16 KB 真机尚未验证**：目前只有 ELF 静态校验、构建门禁与 4 KB 真机回归证据，没有真实 16 KB 设备，不要把构建通过当作 16 KB 已真机验证。宿主页大小不影响客户机内核（Arch Linux ARM 客机跑自己的 4 KB 内核）。
+- 排查与重排办法见 [troubleshooting.md](troubleshooting.md) 的「16 KB 页设备（Android 15+）」。
+

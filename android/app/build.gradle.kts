@@ -2,9 +2,12 @@ import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.Collections
 import java.util.jar.Attributes
 import java.util.jar.JarOutputStream
 import java.util.jar.Manifest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -211,6 +214,118 @@ tasks.named("preBuild") {
     dependsOn(verifyQemuPacPatch)
     dependsOn(verifyElfPageAlign)
 }
+
+// verifyElfPageAlign 只查 src/main/jniLibs 下我们自己放进去的库。最终 APK 里还有
+// 依赖 AAR 自带的 .so（当前是 androidx.graphics.path 与 datastore_shared_counter），
+// 它们不在那个目录里——依赖一升级就可能悄悄带进 4 KB 对齐的库。assemble 完对
+// 本次产出的 APK 内每个 *.so 再查一遍 PT_LOAD 对齐/同余，口径与 verifyElfPageAlign
+// 相同；STORED（未压缩）条目另查 zip data offset 16 KB 对齐（本工程
+// useLegacyPackaging=true 走 deflate 解压，这一条是防御以后改成不压缩）。
+// 按变体分开注册：只校验本次 assemble 的产物，避免一个过期的旧 APK 拦住别的变体。
+fun registerApkElfPageAlignCheck(taskName: String, apkPath: String) =
+    project.tasks.register(taskName) {
+        val apk = project.layout.buildDirectory.file(apkPath)
+        val page = 0x4000L
+        inputs.file(apk)
+        doLast {
+            val file = apk.get().asFile
+            if (!file.isFile) throw GradleException("找不到 APK：${file.absolutePath}")
+            val raw = file.readBytes()
+            val problems = mutableListOf<String>()
+            var checked = 0
+            ZipFile(file).use { zip ->
+                val entries = Collections.list(zip.entries())
+                    .filter { !it.isDirectory && it.name.endsWith(".so") }
+                    .sortedBy { it.name }
+                for (entry in entries) {
+                    checked++
+                    val bytes = zip.getInputStream(entry).use { input -> input.readBytes() }
+                    val prefix = "${file.name}!${entry.name}"
+                    if (bytes.size < 64 ||
+                        (bytes[0].toInt() and 0xff) != 0x7f || bytes[1] != 'E'.code.toByte() ||
+                        bytes[2] != 'L'.code.toByte() || bytes[3] != 'F'.code.toByte() ||
+                        bytes[4].toInt() != 2 || bytes[5].toInt() != 1
+                    ) {
+                        problems += "$prefix: 不是 ELF64 小端文件"
+                        continue
+                    }
+                    val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                    fun u16(o: Int) = buf.getShort(o).toInt() and 0xffff
+                    fun u64(o: Int) = buf.getLong(o)
+                    val phoff = u64(32)
+                    val phentsize = u16(54)
+                    val phnum = u16(56)
+                    if (phentsize < 56 || phoff < 0 || phoff + phnum.toLong() * phentsize > bytes.size) {
+                        problems += "$prefix: 程序头表越界"
+                        continue
+                    }
+                    var loads = 0
+                    for (i in 0 until phnum) {
+                        val base = (phoff + i.toLong() * phentsize).toInt()
+                        if (buf.getInt(base) != 1) continue // PT_LOAD
+                        loads++
+                        val offset = u64(base + 8)
+                        val vaddr = u64(base + 16)
+                        val align = u64(base + 48)
+                        if (align < page || (vaddr - offset) % page != 0L) {
+                            problems +=
+                                "$prefix: LOAD[$i] p_align=0x${align.toString(16)} " +
+                                "p_offset=0x${offset.toString(16)} p_vaddr=0x${vaddr.toString(16)}"
+                        }
+                    }
+                    if (loads == 0) problems += "$prefix: 没有任何 PT_LOAD 段"
+                    if (entry.method == ZipEntry.STORED) {
+                        val nameBytes = entry.name.toByteArray(Charsets.UTF_8)
+                        var pos = -1
+                        var from = 0
+                        while (pos < 0 && from + 30 <= raw.size) {
+                            if (raw[from] != 0x50.toByte() || raw[from + 1] != 0x4b.toByte() ||
+                                raw[from + 2] != 0x03.toByte() || raw[from + 3] != 0x04.toByte()
+                            ) {
+                                from++
+                                continue
+                            }
+                            val nl = (raw[from + 26].toInt() and 0xff) or
+                                ((raw[from + 27].toInt() and 0xff) shl 8)
+                            val el = (raw[from + 28].toInt() and 0xff) or
+                                ((raw[from + 29].toInt() and 0xff) shl 8)
+                            if (nl == nameBytes.size && from + 30 + nl <= raw.size &&
+                                (0 until nl).all { raw[from + 30 + it] == nameBytes[it] }
+                            ) {
+                                pos = from + 30 + nl + el
+                                break
+                            }
+                            from += 4
+                        }
+                        if (pos < 0) {
+                            problems += "$prefix: 找不到 STORED 条目的本地文件头"
+                        } else if (pos % page != 0L) {
+                            problems += "$prefix: STORED 条目 data offset=0x${pos.toString(16)} 不是 16 KB 对齐"
+                        }
+                    }
+                }
+            }
+            if (problems.isNotEmpty()) {
+                throw GradleException(
+                    "APK 内以下 .so 不满足 16 KB 页对齐（16 KB 页设备上会被 linker64 拒绝）：\n" +
+                        problems.joinToString("\n") { "  $it" } + "\n" +
+                        "自己的库修 jniLibs：python scripts/elf-page-align.py --fix android/app/src/main/jniLibs/arm64-v8a；" +
+                        "依赖自带的库需升级/更换依赖。",
+                )
+            }
+            logger.lifecycle("${file.name} 的 16 KB 页对齐复核通过：$checked 个 .so")
+        }
+    }
+
+val verifyDebugApkElfPageAlign =
+    registerApkElfPageAlignCheck("verifyDebugApkElfPageAlign", "outputs/apk/debug/app-debug.apk")
+val verifyPerfApkElfPageAlign =
+    registerApkElfPageAlignCheck("verifyPerfApkElfPageAlign", "outputs/apk/perf/app-perf.apk")
+val verifyReleaseApkElfPageAlign =
+    registerApkElfPageAlignCheck("verifyReleaseApkElfPageAlign", "outputs/apk/release/app-release.apk")
+tasks.matching { it.name == "assembleDebug" }.configureEach { finalizedBy(verifyDebugApkElfPageAlign) }
+tasks.matching { it.name == "assemblePerf" }.configureEach { finalizedBy(verifyPerfApkElfPageAlign) }
+tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy(verifyReleaseApkElfPageAlign) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)

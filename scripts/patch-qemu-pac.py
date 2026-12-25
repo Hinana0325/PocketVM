@@ -128,8 +128,12 @@ def check_original(raw):
         die("程序头 #11 不是 PT_NOTE，布局已变化")
     # 16 KB 页设备的硬要求，原执行层本来就满足；补丁不能把它改坏。
     for p in phdrs:
-        if p["type"] == PT_LOAD and p["align"] < NEW_ALIGN:
+        if p["type"] != PT_LOAD:
+            continue
+        if p["align"] < NEW_ALIGN:
             die("原执行层有 PT_LOAD 的 p_align < 0x4000，16 KB 页设备无法加载")
+        if (p["vaddr"] - p["off"]) % NEW_ALIGN:
+            die("原执行层有 PT_LOAD 的 p_offset 与 p_vaddr 对 0x4000 不同余，16 KB 页设备无法加载")
     for va in (STUB_SAVE_VA, STUB_RESTORE_VA):
         word, = struct.unpack_from("<I", raw, v2o(phdrs, va))
         # adrp x16, ...
@@ -186,8 +190,12 @@ def verify_patched(raw):
             and ph["filesz"] == NEW_SIZE and ph["align"] == NEW_ALIGN):
         die("程序头 #11 不是预期的新 PT_LOAD")
     for p in phdrs:
-        if p["type"] == PT_LOAD and p["align"] < NEW_ALIGN:
+        if p["type"] != PT_LOAD:
+            continue
+        if p["align"] < NEW_ALIGN:
             die("有 PT_LOAD 的 p_align < 0x4000，16 KB 页设备无法加载")
+        if (p["vaddr"] - p["off"]) % NEW_ALIGN:
+            die("有 PT_LOAD 的 p_offset 与 p_vaddr 对 0x4000 不同余，16 KB 页设备无法加载")
     blob = bytes.fromhex(SHIM_HEX)
     if raw[NEW_OFF:NEW_OFF + len(blob)] != blob:
         die("新增页里的 shim 字节不匹配")

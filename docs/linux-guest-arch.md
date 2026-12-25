@@ -194,3 +194,9 @@ Shift `0xFFE1`、F2 `0xFFBF`、F7 `0xFFC4`；字母 `e` 是 `0x65`。
 - `disk.qcow2` 的属主是 shell（`-rw-rw---- shell ext_data_rw`），与 App 同组可读写。
   **未复验**：手工改过磁盘之后由 App 自己再启动这块盘（FUSE 属主按进程虚拟化，理论上
   没问题）；点一次 App 的「启动」即可确认。
+
+## 五、16 KB 页宿主机上的 Arch 客机
+
+- 宿主（Android）页大小只影响 PocketVM 自己 `.so` 的 ELF 对齐，**不影响客机内核**：Arch Linux ARM 客机仍跑自己的 4 KB 页内核，不需要为 16 KB 宿主重装客机。
+- 若在 16 KB 宿主上 App 里 QEMU 起不来：先看诊断包 `device.txt` 的 `pageSizeKb=` 与 `qemu-probe.txt`，再按 [troubleshooting.md](troubleshooting.md)「16 KB 页设备（Android 15+）」检查 `jniLibs` 18 个 `.so` 是否通过 `scripts/elf-page-align.py --verify`；客机自身崩溃/桌面问题按本文的串口与 QMP 方法查，不要把宿主页大小当成客机根因。
+- 目前**没有 16 KB 真机证据**（小米 14 Pro 是 4 KB 内核），这条手工通道只在 4 KB 宿主上复验过。

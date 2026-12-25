@@ -33,6 +33,7 @@
 | `Cannot allocate memory` | 内存 + TCG 翻译缓存超限 |
 | `No space left on device` | 存储满 |
 | `pflash` / `invalid size` | 固件与 vars 不等长 |
+| `empty/misaligned PT_LOAD` / `not aligned to page size` | 原生库 ELF 段没按 16 KB 对齐（旧 `.so`，或重建后漏跑对齐脚本）；见「16 KB 页设备（Android 15+）」 |
 
 退出码：`137` 说明被系统 SIGKILL（内存压力、子进程上限或省电策略——见下节专章），
 `139` 是段错误，`132` 是 SIGILL（USB 存储栈，或 0.10.10 之前的 PAC 缺陷——见下）。
@@ -481,6 +482,61 @@ companion 地址默认 `127.0.0.1:8030`，可在开关下的输入框改。
 > 口径：目前只做到「能进 iOS 内核、能定位到 data-protection」，
 > **没有到 SpringBoard / 桌面**。旧镜像的兼容问题属于上游 restore 流程，
 > 不是 Android 移植引入的，也不是 App 参数拼错。
+
+## 16 KB 页设备（Android 15+）
+
+一部分 Android 15+ 新机内核用 16 KB 页（`adb shell getconf PAGESIZE` 返回 16384）。
+本仓库的测试机小米 14 Pro（SM8650）是 4 KB 内核，**不能**靠设置/OTA 切成 16 KB，
+只能按 4 KB 兼容继续跑。16 KB 页设备上，linker64 对每个 `PT_LOAD` 要求
+`p_align >= 0x4000` **且** `p_offset ≡ p_vaddr (mod 0x4000)`；安装器也会拒绝并
+逐个列出未对齐的库（「此应用不符合 16 KB 对齐要求」）。
+
+**怎么看本机页大小 / 是否对齐**
+
+- App 内：环境页「页大小」（`device.txt` 的 `pageSizeKb=`，16 就是 16 KB 设备）；
+  能力检查里多一条「页大小」告知项（警告级，不拦启动）。
+- 宿主机：`python scripts/elf-page-align.py --verify android/app/src/main/jniLibs/arm64-v8a`
+  与 `--verify android/app/build/outputs/apk/perf/app-perf.apk`（APK 会连依赖自带的
+  `androidx.graphics.path`、`datastore_shared_counter` 一起查，并检查 STORED 条目的
+  zip data offset 是否 16 KB 对齐）。
+- 构建门禁：`verifyElfPageAlign` 在 `preBuild` 前查 jniLibs；
+  `verifyDebugApkElfPageAlign` / `verifyPerfApkElfPageAlign` / `verifyReleaseApkElfPageAlign`
+  在对应 assemble 之后复查最终 APK 内全部 `.so`；`scripts/verify.sh` 也会跑这两道 `--verify`。
+
+**报错长什么样、怎么修**
+
+- 安装被拒、提示「此应用不符合 16 KB 对齐要求」并列出库名 → 该 `.so` 还是 0x1000 对齐。
+- 启动即失败、QEMU 日志出现 `CANNOT LINK EXECUTABLE ... "empty/misaligned PT_LOAD"` 或
+  `dlopen failed ... "empty/misaligned PT_LOAD"` → 同一个原因（`FailureHints` 的中文
+  归因是「执行层 ELF 段对齐不足」）。
+- 自己的库（`jniLibs/arm64-v8a/`）：`python scripts/elf-page-align.py --fix android/app/src/main/jniLibs/arm64-v8a`
+  重排（只搬 `p_offset`、把 `p_align` 提到 0x4000，段内容逐字节不变，`--fix` 自带等价
+  自检）；**不要**手工重排 APK 里依赖自带的库——升级/更换依赖，或确认该依赖已支持 16 KB。
+- 重建 QEMU / 换任何 `.so` 之后：先跑 `python scripts/elf-page-align.py --check ...` 再构建；
+  重建 QEMU 后还必须重新打 PAC-free 补丁（`python scripts/patch-qemu-pac.py --verify ...`）。
+- `scripts/build-qemu-android*.sh` 已带 `-Wl,-z,max-page-size=16384`；Alpine 交叉链出来的
+  `libgmp` / `libhogweed` / `liblzfse` / `libnettle` / `libpng16` / `libtasn1` / `libpvm-probe`
+  没有这个参数，2026-12-23 已用 `--fix` 重排过一次，**每次重新取这批库都要再跑**。
+- 静态探针 `libpvm-probe.so` 已重排为 0x4000：4 KB / 16 KB 页设备都会执行探针（`DeviceInfo.elfLoadsCompatible`
+  先按探针自身 ELF 段对齐判断，64 KB 页或误换回 4 KB 对齐的探针时才跳过，不会误报「静态执行不可用」）。
+
+**4 KB 兼容性**
+
+重排后的库 `p_align=0x4000` 对 4 KB 页设备向后兼容（`p_align` 可以大于页大小，
+`p_offset` / `p_vaddr` 对 4 KB 仍同余）。2026-12-24 在小米 14 Pro（4 KB 页）上真机复验，
+App 内置 VNC 画面能显示 Windows 11 安装程序，`device.txt` 记 `pageSizeKb=4`；2026-12-25
+重建的 debug / perf APK 内 20 个 `.so` 全部通过 `--verify` 严格复核。
+
+**证据边界（不要越界宣称）**
+
+- 截至 2026-12-25：**没有在真实 16 KB 页设备上复验**。现有证据只有全部随包 `.so` +
+  APK 内依赖库的 ELF 静态校验、构建门禁、以及 4 KB 真机回归；16 KB 真机安装 / QEMU 启动 /
+  Arch Linux ARM 客机启动仍列在 `KNOWN-ISSUES.md` 待办。
+- 宿主页大小与客户机内核页大小无关：Arch Linux ARM 客机跑自己的 4 KB 内核，不因为宿主是
+  16 KB 页就要求换客机内核。
+- 16 KB 宿主上 QEMU 起不来时，先看诊断包 `device.txt` 的 `pageSizeKb=`、`lastAppExit=` 和
+  `qemu-probe.txt`，别直接把 App 崩溃归到页大小；issue #4 的「点画面闪退」已确认是 VNC
+  主线程 socket（`NetworkOnMainThreadException`），与 16 KB 无关。
 
 ## APK 覆盖安装报签名不匹配
 

@@ -119,6 +119,7 @@ fun EnvironmentScreen(
                 vms = state.vms.map { it.name to it.memoryMb },
                 avf = avfReadiness,
                 batteryWhitelisted = batteryWhitelisted,
+                pageSizeKb = env?.pageSizeKb,
             )
             SectionCard(
                 title = "能力检查",

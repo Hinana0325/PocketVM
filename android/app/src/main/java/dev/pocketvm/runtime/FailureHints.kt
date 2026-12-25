@@ -26,8 +26,9 @@ object FailureHints {
                 RegexOption.IGNORE_CASE,
             ),
             "执行层 ELF 段对齐不足：16 KB 页设备（部分天玑 9xxx / Android 15+）要求所有 " +
-                "PT_LOAD 的 p_align ≥ 16384，否则 linker64 直接拒绝加载。0.10.17 起打包的执行层" +
-                "已按 16 KB 对齐；若仍出现，说明用的是旧版 .so（重建 QEMU 后必须重新打补丁）。",
+                "PT_LOAD 的 p_align ≥ 16384，否则 linker64 直接拒绝加载。当前随包的执行层与依赖库" +
+                "已按 16 KB 对齐；若仍出现，说明用的是旧版 .so（重建 QEMU 后必须重新打补丁，" +
+                "换/新增 .so 后跑 scripts/elf-page-align.py --check）。",
             configFatal = true,
         ),
         Rule(

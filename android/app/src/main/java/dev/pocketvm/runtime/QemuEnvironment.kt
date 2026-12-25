@@ -151,10 +151,14 @@ class QemuEnvironment @Inject constructor(@ApplicationContext context: Context) 
      * linked and executed through /system/bin/linker64.
      */
     private fun probeStaticExec(nativeLibDir: File?, layout: VmStorageLayout): Boolean? {
-        // 16 KB 页设备（部分天玑 9xxx / Android 15+）：探针本身是 4 KB 对齐的
-        // ET_EXEC，exec 必然失败，不能把它算成「静态执行不可用」。
-        if (!DeviceInfo.shouldProbeStaticExec(DeviceInfo.pageSizeKb())) return null
+        // 4 KB / 16 KB 页设备都可以跑探针（探针已重排为 0x4000）；先按探针自身的
+        // ELF 段对齐判断本机页大小下能否加载——不兼容（如 64 KB 页）就跳过（null），
+        // 不把「探针对齐不兼容」误报成「静态执行不可用」。
+        val pageKb = DeviceInfo.pageSizeKb()
+        if (!DeviceInfo.shouldProbeStaticExec(pageKb)) return null
         val file = nativeLibDir?.let { File(it, "libpvm-probe.so") }?.takeIf { it.isFile } ?: return null
+        val elf = runCatching { file.readBytes() }.getOrNull() ?: return null
+        if (!DeviceInfo.elfLoadsCompatible(elf, pageKb * 1024)) return null
         file.setExecutable(true, false)
         val process = try {
             ProcessBuilder(file.absolutePath)

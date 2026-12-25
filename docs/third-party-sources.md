@@ -22,7 +22,7 @@ https://gitlab.com/qemu-project/qemu/-/archive/v11.1.2/qemu-v11.1.2.tar.gz
 | --- | --- | --- |
 | bionic `shm_open` 兼容 | `scripts/build-qemu-android-dynamic.sh` | 用 `memfd_create` 实现 `shm_open/shm_unlink`（注意：名字不能带前导 `/`） |
 | PAC-free 协程切换 | `scripts/patch-qemu-pac.py`、`scripts/qemu-pac-shim.S` | 把 `sigsetjmp/siglongjmp` 的 `.plt` 槽改跳新增 PT_LOAD 里的无签名 `jmp_save/jmp_restore`；**重建后必须重打**，否则 ARMv9 上 50–300 秒随机 `exit=132` |
-| 16 KB 页对齐 | 同上 + `patch-qemu-pac.py` | 所有 PT_LOAD 的 `p_align >= 0x4000`，兼容天玑 9xxx / Android 15+ |
+| 16 KB 页对齐 | `scripts/elf-page-align.py` + `scripts/build-qemu-android*.sh` + `scripts/patch-qemu-pac.py` | 所有 PT_LOAD 的 `p_align >= 0x4000` 且 `p_offset ≡ p_vaddr (mod 0x4000)`，兼容天玑 9xxx / Android 15+；QEMU / Inferno 本体与 QEMU 依赖走 `-Wl,-z,max-page-size=16384`，Alpine 链的 7 个库（`libgmp` / `libhogweed` / `liblzfse` / `libnettle` / `libpng16` / `libtasn1` / `libpvm-probe`）没带该参数，2026-12-23 已用 `elf-page-align.py --fix` 重排；**每次重新取这批库都要再跑 `--fix` + `--verify`** |
 | SONAME / DT_NEEDED / RUNPATH | `scripts/build-qemu-android-dynamic.sh`、`scripts/install-qemu.sh` | 依赖库改名为 `lib*.so`，`RUNPATH=$ORIGIN`，AGP 才能打包 |
 
 ### 1.3 构建与校验
@@ -110,10 +110,16 @@ libfdt/dtc 由 QEMU 源码内置；proxy-libintl 为 PocketVM 构建的 libintl 
 ## 5. 重建后的验证
 
 ```bash
-# 1. 构建门禁（PAC 补丁、16KB 对齐）
+# 1. 16 KB 页对齐（重建/换库后先做；--fix 只重排 p_offset/p_align，段内容逐字节不变）
+python3 scripts/elf-page-align.py --check android/app/src/main/jniLibs/arm64-v8a
+python3 scripts/elf-page-align.py --fix   android/app/src/main/jniLibs/arm64-v8a   # 仅在 --check 报不满足时
+python3 scripts/elf-page-align.py --verify android/app/src/main/jniLibs/arm64-v8a
+python3 scripts/test_elf_page_align.py                                             # 脚本自测（6 例）
+
+# 2. 构建门禁（PAC 补丁、16KB 对齐 + assemble 后的 APK 全量 .so 复核）
 cd android && ./gradlew :app:assemblePerf -PpvmSideBySide=true
 
-# 2. 执行层架构与单测
+# 3. 执行层架构、16KB 对齐与单测
 bash scripts/verify.sh
 ```
 

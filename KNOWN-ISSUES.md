@@ -28,6 +28,11 @@
   GSI 线实验性质，勿当已支持。
 - [needs-device-evidence] AVF（Linux 加速，0.11.5 起发版）全链路真机未验证：
   设备特性/非保护型能力、adb 授权、crosvm 启动、串口 hvc0 与回调收尾均无真机证据。
+- [needs-device-evidence] 16 KB 页设备宿主真机未验：随包 18 个 jniLibs `.so` 与
+  debug/perf APK 内 20 个 `.so` 已通过 ELF 静态校验与构建门禁，4 KB 真机
+  （小米 14 Pro，SM8650 无官方 16 KB 切换包）兼容运行；但尚无真实 16 KB 页设备，
+  安装器校验、QEMU / Inferno 启动、Arch Linux ARM 客机在 16 KB 宿主上启动均待验。
+  构建通过不等于 16 KB 已真机支持；不要把它当成 Arch 闪退 / issue #4 的根因。
 
 ## 旧版已修（滚动保留最近三版）
 
