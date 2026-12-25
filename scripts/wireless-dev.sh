@@ -99,7 +99,7 @@ case "$cmd" in
     install)
         if [ "${1:-}" = "--build" ]; then
             printf '  构建中…\n'
-            ( cd "$ANDROID" && (./gradlew.bat -PpvmSideBySide :app:assembleDebug || ./gradlew -PpvmSideBySide :app:assembleDebug) \
+            ( cd "$ANDROID" && (./gradlew.bat :app:assembleDebug || ./gradlew :app:assembleDebug) \
                 | tail -3 ) || { bad "构建失败"; exit 1; }
         fi
         [ -f "$APK" ] || { bad "没有 $APK，先加 --build"; exit 1; }

@@ -7,7 +7,8 @@
 ```
 build-qemu-android-dynamic.sh   →  改名成 lib*.so 的执行层闭包
 install-qemu.sh                 →  落进 android/app/src/main/jniLibs/arm64-v8a/
-gradlew :app:assemblePerf       →  apk/perf/app-perf.apk（日常）或 app-debug.apk（调试）
+gradlew :app:assemblePerf       →  apk/perf/app-perf.apk（正式版，dev.pocketvm）
+gradlew :app:assembleDebug      →  apk/debug/app-debug.apk（测试版，dev.pocketvm.debug）
 scripts/verify.sh               →  提交前自检
 scripts/wireless-dev.sh         →  装到真机并取一手证据
 git push（需 owner 授权）        →  推送到 origin；日常分支由 PM 合并
@@ -35,7 +36,9 @@ bash scripts/install-qemu.sh                 # 产物拷进 jniLibs/arm64-v8a/
 
 ```bash
 cd android                      # Gradle 根是 android/，不是仓库根
-./gradlew :app:assembleDebug    # Windows 下用 gradlew.bat
+./gradlew :app:assemblePerf     # 正式版（性能版），包名 dev.pocketvm
+# 产物：android/app/build/outputs/apk/perf/app-perf.apk
+./gradlew :app:assembleDebug    # 测试版，包名 dev.pocketvm.debug（Windows 下用 gradlew.bat）
 # 产物：android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -52,7 +55,7 @@ cd android                      # Gradle 根是 android/，不是仓库根
 `(p_vaddr - p_offset) % 0x4000 != 0`，构建失败并列出具体库与段；必须重新构建对应变体才能更新
 `outputs/apk/` 下的产物（旧 `app-perf.apk` 曾因未重建而残留 7 个 0x1000 的库）。
 
-`versionCode` / `versionName` 是给用户判断"手机上是哪一版"用的，格式 `<版本>-qemu<QEMU 版本>-edk<edk2 版本>`，当前为 `0.11.5-qemu11.1.2-edk2026.08`（versionCode 63）。**换了执行层或固件必须同时改对应段**，否则日志和 APK 对不上号；版本号由 PM 在合并时统一升，分支内不要改。
+`versionCode` / `versionName` 是给用户判断"手机上是哪一版"用的，格式 `<版本>-qemu<QEMU 版本>-edk<edk2 版本>`，当前为 `0.11.6-qemu11.1.2-edk2026.08`（versionCode 64）。**换了执行层或固件必须同时改对应段**，否则日志和 APK 对不上号；版本号由 PM 在合并时统一升，分支内不要改。
 
 ## 3. 提交前自检
 
@@ -77,7 +80,7 @@ bash scripts/wireless-dev.sh {discover|connect|launch|log|health [N]|vnc [端口
 
 ## 5. 发布 Release（可选）
 
-`scripts/make_release.py` 建 GitHub Release 并把 APK 传成资产——用户从这里下载，不是从 git。注意：脚本里的 `TAG`、`APK`、`ASSET_NAME` 仍是 0.9.2 时代的硬编码常量（T3 审计 H2），直接运行会指向不存在的路径或错版本；使用前必须改成当前版本与产物路径，或等 DevOps 完成参数化。当前 `perf` 构建是日常侧载包（debug 签名、非 debuggable），发布资产用哪个变体要在 Release 说明里写清。发布是对外动作，须 owner 明确授权。
+`scripts/make_release.py` 建 GitHub Release 并把 APK 传成资产——用户从这里下载，不是从 git。注意：脚本里的 `TAG`、`APK`、`ASSET_NAME` 仍是 0.9.2 时代的硬编码常量（T3 审计 H2），直接运行会指向不存在的路径或错版本；使用前必须改成当前版本与产物路径，或等 DevOps 完成参数化。当前 `perf` 是正式版（包名 `dev.pocketvm`，非 debuggable），`debug` 是测试版（包名 `dev.pocketvm.debug`），发布资产用哪个变体要在 Release 说明里写清。发布是对外动作，须 owner 明确授权。
 
 ## 6. 推到 GitHub
 

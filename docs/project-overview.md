@@ -169,8 +169,8 @@ sequenceDiagram
 
 ```bash
 cd android
-./gradlew :app:assembleDebug                          # 调试
-./gradlew :app:assemblePerf -PpvmSideBySide=true      # 侧载日常用
+./gradlew :app:assembleDebug                            # 测试版（dev.pocketvm.debug）
+./gradlew :app:assemblePerf                            # 正式版/性能版（dev.pocketvm）
 ./gradlew :app:testDebugUnitTest                       # 单测
 ```
 
@@ -188,4 +188,4 @@ cd android
 | **P5** | 1.0 | 📋 完整移动虚拟机管理器 |
 
 > [!NOTE]
-> 当前发布版 0.11.5（2026-12-23）：内置 VNC 阶段 2/3、AVF（pKVM）执行层、更新检查、能力检查、诊断包预览、VmSession 拆分等，均待真机验证。
+> 当前发布版 0.11.6（2026-12-26）：修复 issue #4（配置镜像/固件优先级/启动兜底）与内置 VNC「画面」首触即崩，16 KB 页对齐门禁收口，带出诊断增强、快照页 qcow2 导出 raw、Arch Linux ARM 客机到 XFCE 桌面（手工装机文档）；**0.11.6 起更换侧载签名密钥**（旧版需备份后卸载重装一次）。AVF、VNC 手势/剪贴板、TPM 2.0 等真机验证待做。

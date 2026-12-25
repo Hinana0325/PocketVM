@@ -5,8 +5,12 @@
 `needs-clarification`（信息不足/方向待定）。纯逻辑改动不欠真机，
 欠的只点名具体路径。
 
-## 仍未修 / 未验证（0.11.5）
+## 仍未修 / 未验证（0.11.6）
 
+- [needs-clarification] Windows 11 原版 ISO 全新安装在真机停在空白转圈页
+  （2026-12-24 两轮：挂/不挂 TPM/安全启动绕过应答盘都一样，看门狗 HEALTHY、
+  vCPU 约 93%–107%、串口停在 277 字节，根因未定位；`WindowsUnattend.ATTACH_ENABLED`
+  默认关）。预装优化盘导入到桌面正常。
 - [needs-device-evidence] 虚拟 TPM 2.0 真机未验：Windows 里
   tpm.msc / Get-Tpm 识别、Room v1→v2 真机迁移、开关 UI 观感。
 - [needs-device-evidence] 单 swtpm 会话：两台 VM 同时开 TPM，
@@ -36,10 +40,13 @@
 
 ## 旧版已修（滚动保留最近三版）
 
-- 未发布（issue #4）：默认固件靠文件名排序误选自编 TPM2 版（Alpine
+- 0.11.6（issue #4）：默认固件靠文件名排序误选自编 TPM2 版（Alpine
   启动闪退嫌疑）→ 显式优先级、TPM 关自动用普通版；配置只存 Room
   致卸载重装复制目录不识别 → config.json 镜像 + 孤儿补导入；
   启动异常无兜底崩 App → ViewModel 转提示。真机复验待 reporter。
+- 0.11.6：内置 VNC「画面」首触即闪退（主线程写 socket）→ 事件投递到单线程执行器，真机复验通过；
+  qcow2→raw 无 UI 入口 → 快照页「导出为 raw」；16 KB 页对齐静态门禁与 APK 全量 `.so` 复核收口。
+  0.11.6 起更换侧载签名密钥，旧版需备份后卸载重装一次。
 - 0.11.4：extraArgs 保留参数升 ERROR 拦截（此前可把 QMP/VNC
   监听开到全网卡）；QMP 认领先验 greeting 身份。
 - 0.11.3：虚拟 TPM 2.0 无 UI 开关（靠写死常量）→ 设置开关落地。

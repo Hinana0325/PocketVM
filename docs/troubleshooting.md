@@ -124,7 +124,7 @@ socket。Android 的 StrictMode 把主线程 socket 写变成 `android.os.Networ
 ## exit=137：宿主把 QEMU 杀了（归因专章）
 
 137 是 `128 + SIGKILL`，**QEMU 自己不会留下任何错误行**——它没机会写。所以从
-「main（未发版）」起，退出那一刻现场取四类旁证再下结论（`runtime/ExitEvidence.kt`），
+0.11.6 起，退出那一刻现场取四类旁证再下结论（`runtime/ExitEvidence.kt`），
 并按证据分支给下一步；证据不全就明说「证据不足」并给排查顺序。
 
 判定顺序（前一条命中就停）：
@@ -160,7 +160,7 @@ socket。Android 的 StrictMode 把主线程 socket 写变成 `android.os.Networ
 ### App 自己被系统杀掉（不是 VM 退出，用户口述「闪退」）
 
 QEMU 被杀还有 exit=137 与上面的旁证；**App 进程被杀时进程里没有任何东西能写日志**，
-所以只能靠系统记录。从 main（未发版）起每次启动会回读
+所以只能靠系统记录。从 0.11.6 起每次启动会回读
 `ActivityManager.getHistoricalProcessExitReasons`（API 30），判定归类后写：
 
 - AgentFeed 的 `app.exit_prev` 事件（`signal` / `reason` / `rssMb` / `desc` / `hint`）；
@@ -561,7 +561,7 @@ debug key `3b72ab67…`。三把 key 互不匹配，Android 一律拒绝覆盖�
 
 1. 关机所有虚拟机（保证 qcow2 一致）。
 2. 把整个 `Android/data/dev.pocketvm/files/`（至少 `vms/` + `images/`）
-   复制到 Download 或电脑。perf 版包名 `dev.pocketvm.debug`，目录同理换包名；
+   复制到 Download 或电脑。0.11.5 及以前的 perf 版包名是 `dev.pocketvm.debug`，目录同理换包名；
    两个包数据目录分开，不能互相覆盖。
 3. 每台虚拟机再导出一次诊断包，留着里面的 `config.json`（Room 的
    live 配置）：0.11.4 及以前新建/改过的虚拟机，磁盘目录里没有或只有
@@ -574,6 +574,16 @@ debug key `3b72ab67…`。三把 key 互不匹配，Android 一律拒绝覆盖�
 
 只是本地开发包签名不同，可改用 `-PpvmSideBySide=true` 生成
 `dev.pocketvm.debug` 侧载包，不要动主包。
+
+**2026-12-26 再次换 key（0.11.6 起）**：0.11.6 改用新侧载密钥 `CN=PocketVM`
+（证书 SHA-256 `FD:1B:EF:6D:2C:CB:8F:E7:47:A5:24:AE:72:C3:EB:47:9C:A2:24:82:D6:BC:6E:0C:F2:97:A7:1F:60:2C:14:F7`）。
+0.11.1–0.11.5 的正式包是 `CN=PocketVM Sideload`（`69c6c571…`），本机之前的 debug 签名包是
+`e9e912b8…`，两者都不能覆盖到 0.11.6，需按上面 1–4 步备份后卸载重装一次。
+0.11.6 起 GitHub Release 与本地构建使用同一把新 key（本机 `~/.pocketvm/pocketvm-signing.jks`，
+GitHub Actions Secret `SIGNING_KEY`），之后版本之间可正常覆盖升级。核对命令：
+`apksigner verify --print-certs app-perf.apk`，证书 SHA-256 应为 `FD:1B:…:14:F7`。
+0.11.6 起正式版（perf）包名固定为 `dev.pocketvm`，测试版（debug）包名固定为
+`dev.pocketvm.debug`，两者可同时安装；不再需要 `-PpvmSideBySide` 区分。
 
 已堵住的复发点：`apk-branch.yml` / `release.yml` 在 `SIGNING_KEY` 缺失时直接
 失败，不再回退 runner debug key；本地构建仍允许回退（新机器开箱可编）但构建时会打醒目警告，产物

@@ -117,7 +117,7 @@ python3 scripts/elf-page-align.py --verify android/app/src/main/jniLibs/arm64-v8
 python3 scripts/test_elf_page_align.py                                             # 脚本自测（6 例）
 
 # 2. 构建门禁（PAC 补丁、16KB 对齐 + assemble 后的 APK 全量 .so 复核）
-cd android && ./gradlew :app:assemblePerf -PpvmSideBySide=true
+cd android && ./gradlew :app:assemblePerf
 
 # 3. 执行层架构、16KB 对齐与单测
 bash scripts/verify.sh

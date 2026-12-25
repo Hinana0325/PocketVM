@@ -45,7 +45,7 @@ export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-t
 source ~/.local/share/pocketvm-build/pocketvm-build-env.sh
 cd android
 ./gradlew :app:testDebugUnitTest            # 纯 JVM 单测
-./gradlew :app:assemblePerf -PpvmSideBySide=true   # 侧载用 APK
+./gradlew :app:assemblePerf                 # 性能版 APK（正式包名 dev.pocketvm）
 cd ..
 bash scripts/verify.sh                      # 提交前自检（执行层架构 + 16KB 页对齐 + 单测 + APK 属性）
 ```
@@ -95,4 +95,4 @@ rm -rf ~/.local/share/pocketvm-build
 - 构建前 `verifyQemuPacPatch` 会校验执行层 PAC 补丁 SHA256；重建 QEMU 后忘记补丁会直接构建失败，这是预期门禁。
 - 16 KB 页对齐也是构建门禁：`preBuild` 前的 `verifyElfPageAlign` 查 jniLibs，`assembleDebug` / `assemblePerf` / `assembleRelease` 之后的 `verifyDebugApkElfPageAlign` / `verifyPerfApkElfPageAlign` / `verifyReleaseApkElfPageAlign` 再查最终 APK 内全部 `.so`（含依赖自带的库）；`verify.sh` 需要 `python3`（或 `python`）才能跑 `scripts/elf-page-align.py --verify`，找不到时会警告并跳过，但 Gradle 门禁仍会拦截。
 - 换/新增任何 `.so` 后先跑 `python scripts/elf-page-align.py --check android/app/src/main/jniLibs/arm64-v8a`，不满足用 `--fix` 重排；`scripts/test_elf_page_align.py` 是脚本自测。
-- APK 的 `perf`/`debug` 变体使用 debug 签名，仅用于侧载；没有配置 release 签名与发布流水线。
+- APK 的 `perf`/`debug` 变体优先使用 `~/.pocketvm/pocketvm-signing.jks` 侧载签名（与 GitHub Actions Secret `SIGNING_KEY` 同一把，0.11.6 起为新密钥 `CN=PocketVM`，证书 SHA-256 `FD:1B:EF:6D…`）；找不到才回退 SDK debug key 并打警告。推送 `v*` tag 由 `.github/workflows/release.yml` 构建 debug/perf 并创建 GitHub Release。

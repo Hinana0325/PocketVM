@@ -38,7 +38,7 @@ ARM64 的一致结论，PocketVM 的默认配置与回退逻辑就是按它搭�
 8. **TPM 2.0**：0.11.3 起内置软件 TPM（swtpm 0.10.2 进程管理 + 自编开 TPM2 的
    edk2 2026.08 固件为默认），编辑页「虚拟 TPM 2.0」开关（默认关）已落地，属 0.11.4
    发布版内容、真机 `tpm.msc`/`Get-Tpm` 验证待做。默认关着时原版 Win11 会停在
-   「这台电脑当前不能满足 Windows 11 系统要求（TPM 2.0 / 安全启动）」——main（未发版）
+   「这台电脑当前不能满足 Windows 11 系统要求（TPM 2.0 / 安全启动）」——0.11.6
    实现了 `autounattend.xml` 应答盘（`WindowsUnattend`，在兼容性检查前写 `LabConfig` 绕过），
    但 2026-12-24 深夜第二轮真机复验后**默认不挂**（`ATTACH_ENABLED=false`：挂与不挂都停在
    空白转圈页，转圈与应答盘无关，根因待查；见 `docs/troubleshooting.md`）。

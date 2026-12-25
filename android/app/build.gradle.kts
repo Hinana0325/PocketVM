@@ -33,8 +33,8 @@ android {
         // memfd_create 是 API 30 符号，QEMU 执行层以 android30 为 target 编译。
         minSdk = 30
         targetSdk = 37
-        versionCode = 63
-        versionName = "0.11.5-qemu11.1.2-edk2026.08"
+        versionCode = 64
+        versionName = "0.11.6-qemu11.1.2-edk2026.08"
 
         // 调试快照要带构建工具链版本；从版本目录取，避免手抄漂移。
         buildConfigField("String", "AGP_VERSION", "\"${libs.versions.agp.get()}\"")
@@ -80,11 +80,8 @@ android {
     buildTypes {
         debug {
             signingConfig = signingConfigs.findByName("sideload") ?: signingConfigs.getByName("debug")
-            // A sideloaded build can be signed by another machine's debug key and
-            // therefore cannot be replaced in place. -PpvmSideBySide produces a
-            // variant that installs alongside it instead, which is this device's
-            // only route in while the shipping id must stay `dev.pocketvm`.
-            if (project.hasProperty("pvmSideBySide")) applicationIdSuffix = ".debug"
+            // 测试版固定用 dev.pocketvm.debug，与正式版 dev.pocketvm 并存、数据目录分开。
+            applicationIdSuffix = ".debug"
         }
         release {
             isMinifyEnabled = false
@@ -93,8 +90,9 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         // 侧载用的「性能版」：release 的运行时（非 debuggable，Compose 不带调试开销），
-        // 用同一把侧载签名；带 -PpvmSideBySide=true 时包名 dev.pocketvm.debug，与 debug 版是两个应用、数据目录分开，不能互相覆盖。
-        // 构建：./gradlew :app:assemblePerf -PpvmSideBySide=true
+        // 用同一把侧载签名；默认包名就是正式包名 dev.pocketvm。
+        // 构建：./gradlew :app:assemblePerf
+        // 仅开发并行安装时才显式加 -PpvmSideBySide=true，此时包名变成 dev.pocketvm.debug。
         create("perf") {
             initWith(getByName("release"))
             isDebuggable = false

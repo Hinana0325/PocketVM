@@ -1,7 +1,7 @@
 name: Release
 
 # 打 tag（v*）后自动编译 APK 并创建 GitHub Release。
-# 触发方式：git tag v0.11.5 && git push origin v0.11.5
+# 触发方式：git tag v0.11.6 && git push origin v0.11.6
 # 注意：Release 说明里的版本更新内容是写死的，发新版时记得改下面的 notes。
 
 on:
@@ -65,10 +65,10 @@ jobs:
       - name: Build APKs
         working-directory: android
         run: |
-          # 必须分开两次调用：-PpvmSideBySide 是全局属性，同一次调用会给
-          # debug 包也加 .debug 后缀，两个包就都不是 dev.pocketvm 了。
+          # perf 是正式版，包名固定 dev.pocketvm；debug 是测试版，包名固定 dev.pocketvm.debug。
+          # 两个 APK 同版本、同签名但包名不同，可同时安装、互不覆盖数据。
+          ./gradlew :app:assemblePerf --stacktrace
           ./gradlew :app:assembleDebug --stacktrace
-          ./gradlew :app:assemblePerf -PpvmSideBySide=true --stacktrace
 
       - name: Create GitHub Release
         env:
@@ -77,22 +77,32 @@ jobs:
           gh release create "${{ github.ref_name }}" \
             --title "PocketVM ${{ github.ref_name }}" \
             --notes "## 安装包说明
-          - app-debug.apk：标准调试版（包名 dev.pocketvm），可直接安装。
-          - app-perf.apk：侧载性能版（包名 dev.pocketvm.debug，非 debuggable、release 运行时、与 debug 版同一把签名）。注意它与 debug 版是两个应用、数据目录分开，不能互相覆盖；要保留虚拟机请一直装同一个包，换包前先备份 Android/data/<包名>/files 目录。
+          - app-perf.apk：**正式版（性能版）**，包名 `dev.pocketvm`，非 debuggable、release 运行时，与 debug 版同一把签名；**日常使用装这个**。
+          - app-debug.apk：**测试版（debug）**，包名 `dev.pocketvm.debug`，可调试；与正式版包名不同，可同时安装，数据目录互相独立。
 
-          ## 0.11.5 更新内容
-          - 内置 VNC 阶段 2/3：粘滞修饰键（Ctrl/Alt/Shift/Win）与功能键/方向键/Home/End/Ins/Del/PgUp/PgDn 面板、Ctrl+Alt+Del、Send text（2000 字符上限）；单指点按/拖动/长按右键、双指点按右键、双指滑动滚轮、捏合缩放与放大后平移、一键适应画面；RFB 剪贴板双向同步（默认关、回路抑制、≥64 KB 截断）、更新请求 33ms 节流与脏矩形合并。外部 VNC 客户端保留为高级选项。
-          - 新增 AVF（pKVM）执行层（实验性）：第四个平台「Linux（AVF 加速）」，用 Android 官方 Virtualization Framework 启动自定义 ARM64 Linux 客户机，内核/initrd/rootfs 按虚拟机导入，串口 hvc0 进控制台。**不能跑 Windows**（Windows 仍走 QEMU）。第三方 APK 需 adb 授予 MANAGE_VIRTUAL_MACHINE / USE_CUSTOM_VIRTUAL_MACHINE，设备需 Android 14+ 且支持非保护型 VM。
-          - 关于页「检查更新」接入（releases/latest 重定向校验 + ETag/304 条件请求）；环境页「能力检查」卡汇总执行层必填项与逐 VM 内存警告，AVF 缺权限时给出授权命令。
-          - 诊断包分享前预览（列出文件与大小、过滤磁盘与密钥）；运行退出事件带死亡四分类归因，控制台上屏文案按死因标注。
-          - 构建与结构：Gradle Configuration Cache 默认启用（二次单测 55s→26s）；VmSession 拆分收官（预检与 Apple T8030 迁出，1476→1045 行）。
+          ## 签名变更（0.11.6 必读）
+          - 0.11.6 起改用新的侧载签名密钥，证书 SHA-256：FD:1B:EF:6D:2C:CB:8F:E7:47:A5:24:AE:72:C3:EB:47:9C:A2:24:82:D6:BC:6E:0C:F2:97:A7:1F:60:2C:14:F7。
+          - 0.11.1–0.11.5 的正式包（CN=PocketVM Sideload）以及之前的本地 debug 签名包都无法直接覆盖安装 0.11.6，必须先备份数据再卸载重装一次（卸载会清空 App 私有目录）。
+          - 备份：关机所有虚拟机后，把 Android/data/dev.pocketvm/files/ 整个复制到电脑或 Download。0.11.6 起保存配置会同步一份 config.json 到 vms/<id>/，卸载重装后复制回去可在下次启动自动识别；旧版没有镜像的，先导出诊断包里的 config.json 覆盖到对应 vms/<id>/config.json。
+          - 0.11.6 起 GitHub Release 与本地构建使用同一把新签名，后续版本之间可正常覆盖升级。核对指纹：apksigner verify --print-certs app-debug.apk，证书 SHA-256 应为 FD:1B:…:14:F7。
+          - 详细迁移步骤见仓库 docs/troubleshooting.md 的「APK 覆盖安装报签名不匹配」一节。
+
+          ## 0.11.6 更新内容
+          - 修复 issue #4：默认固件显式优先级（TPM 关用普通版 2026.08）；保存配置同步 config.json 镜像 + 启动孤儿补导入，卸载重装复制 files 可恢复虚拟机；启动异常兜底转中文提示不再闪退；内置 VNC 读线程兜底与脏区取交集；本地构建回退 debug key 时打醒目警告。
+          - 修复内置 VNC「画面」第一下触摸即闪退（主线程写 RFB socket 触发 NetworkOnMainThreadException）；触摸与键盘输入真机复验通过。
+          - 16 KB 页对齐：7 个 Alpine 链依赖库重排并加构建前校验（jniLibs 与各变体 APK 内全部 20 个 .so）、elf-page-align.py --verify 严格复核；静态探针按页大小判断；能力检查增加页大小告知项。真实 16 KB 页设备仍未验证。
+          - Windows 安装链：空盘「按任意键从 CD 启动」按串口里程碑自动回车；串口 watcher 空闲读超时不再误退出；TPM/安全启动绕过应答盘与 DynamicUpdate=false（默认关，空白转圈页根因未明）。
+          - 诊断增强：device.txt 环境快照（版本/机型/SoC/页大小/CPU/温控/电池/存储/执行层/AVF/网络/源码修订）、App 自杀取证、里程碑时间线、内存压力只诊断不处置、exit=137 四分支证据归因、子进程上限事实、能力检查电池白名单警告、引导失败结论上屏。
+          - 快照页新增 qcow2「导出为 raw」入口（生成独立 disk-export.raw，保留原盘）。
+          - 文档：Arch Linux ARM 在 QEMU 上装到 XFCE 4.20 桌面的真机步骤与无 App 手工调试通道。
 
           ## 已知限制（未验证，如实标注）
-          - AVF 全链路真机未验：本机无真机连接，设备特性/非保护型能力、adb 授权、crosvm 启动、串口 hvc0 与回调收尾均无真机证据；CI 只证明编译+单测。
-          - 内置 VNC 阶段 2/3 真机未验：手势、输入法、剪贴板双向同步、帧率与 33ms 节流手感均未上机。
+          - AVF 全链路真机未验：本机无真机连接，设备特性/非保护型能力、adb 授权、crosvm 启动、串口 hvc0 与回调收尾均无真机证据；小米 14 Pro 无 pKVM；CI 只证明编译+单测。
+          - Windows 11 原版 ISO 全新安装真机停在空白转圈页，根因尚未定位；预装优化盘导入到桌面正常。
+          - 内置 VNC 阶段 2/3 手势/输入法/剪贴板双向同步/帧率与 33ms 节流手感真机未验。
           - 0.11.4 的 iDroid 十条学习点、0.11.3 的虚拟 TPM 2.0（tpm.msc/Get-Tpm）真机验证仍待做；单 swtpm 会话不支持多机同开 TPM。
           - GLib LGPL 合规待 owner 拍板（重链接材料/改动态链接/法务确认）。
           - Android（ARM64）客户机仍未到 boot_completed；GSI 线属实验性质。
-          - 界面真机视觉、快照、qcow2 转换、多机同跑、调试接口等真机验证待做。装之前请备份虚拟机配置。" \
+          - 真实 16 KB 页设备、界面真机视觉、快照、qcow2 转换、多机同跑、调试接口等真机验证待做。装之前请备份虚拟机配置。" \
             android/app/build/outputs/apk/debug/app-debug.apk \
             android/app/build/outputs/apk/perf/app-perf.apk

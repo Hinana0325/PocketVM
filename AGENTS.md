@@ -4,7 +4,7 @@ PocketVM：在未 Root 的 arm64 Android 手机上用 QEMU TCG 跑 Windows ARM64
 
 ## 当前状态与文档地图
 
-- 当前发布版 `0.11.5-qemu11.1.2-edk2026.08`（versionCode 63，2026-12-23 发布）；Win11 已真机到桌面。0.11.5 带出内置 VNC 阶段 2/3、更新检查与能力检查 UI、诊断包预览，以及新平台 AVF（pKVM）执行层；AVF 全链路与 VNC 手势/剪贴板真机未验。0.11.4 的 iDroid 十条学习点、0.11.3 的虚拟 TPM 2.0 开关（tpm.msc）真机验证仍待做。版本历史与验证结论单点存放在 `docs/changelog.md`，不要在别处复制一份。
+- 当前发布版 `0.11.6-qemu11.1.2-edk2026.08`（versionCode 64，2026-12-26 发布）；Win11 已真机到桌面。0.11.6 修复 issue #4（配置镜像/孤儿补导入、默认固件显式优先级、启动异常兜底）与内置 VNC「画面」首触即崩，16 KB 页对齐门禁收口，带出诊断增强、快照页 qcow2 导出 raw、Arch Linux ARM 客机到 XFCE 桌面（手工装机文档）；**0.11.6 起换用新侧载签名**（`CN=PocketVM`，证书 SHA-256 `FD:1B:EF:6D…`），旧版需备份后卸载重装一次。AVF 全链路与 VNC 手势/剪贴板真机未验。0.11.4 的 iDroid 十条学习点、0.11.3 的虚拟 TPM 2.0 开关（tpm.msc）真机验证仍待做。版本历史与验证结论单点存放在 `docs/changelog.md`，不要在别处复制一份。
 - **技术栈规则**：凡有官方（Google/JetBrains）方案的地方一律用官方的，不用自写替代品。例外：QEMU 11.1.2 + edk2（Windows / x86 等没有官方通用虚拟化方案；AVF 只跑 ARM64 Linux，不能替代它）、JSch（没有官方 SSH 库）、HiddenApiBypass 6.1（AVF 的 `android.system.virtualmachine.*` 是 @SystemApi，公开 `android.jar` 里没有，只能反射并在 Application.onCreate 放开隐藏 API 例外）。
 - 平台状态与装机配方见 `docs/platforms.md`（Arch Linux ARM 客机 256 GB 盘扩容 / XFCE 桌面、无 App 的手工调试通道见 `docs/linux-guest-arch.md`）；项目全景见 `docs/project-overview.md`；阶段与版本节奏见 `docs/roadmap.md`；优化进度见 `docs/optimization-plan.md`。README 只留入口与索引，细节进对应文档、事实单点存放。
 
@@ -69,8 +69,8 @@ Gradle 根是 `android/`，不是仓库根。全部命令都要先 `cd android`�
 
 ```bash
 cd android
-./gradlew :app:assembleDebug            # 调试用；产物 app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:assemblePerf -PpvmSideBySide=true   # 侧载发布用：非 debuggable + debug 签名，产物 apk/perf/app-perf.apk
+./gradlew :app:assembleDebug            # 测试版；固定包名 dev.pocketvm.debug，产物 app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assemblePerf             # 正式版（性能版）：非 debuggable + 侧载签名，包名 dev.pocketvm，产物 apk/perf/app-perf.apk
 ./gradlew :app:testDebugUnitTest
 ./gradlew :app:testDebugUnitTest --tests "dev.pocketvm.QemuCommandBuilderTest"   # 单个测试类
 bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试：短 classpath 直接 JUnitCore，绕开 Windows 命令行长度限制
@@ -184,11 +184,11 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 
 - **图标只用 `material-icons-core`**：扩展图标在 `ui/icons/PocketVmIcons.kt`（15 个 `ImageVector`）。不要再引 `material-icons-extended`：Debug APK 实测会多约 30 MB，且 dex 编译变慢。
 - **控制台高频状态**：日志/串口走 `VmViewModel.consoleLog: StateFlow<ConsoleLogState>`，性能采样走 `VmViewModel.metricsByVm: StateFlow<Map<String, VmMetrics?>>`，都不要塞回 `UiState`；`tickLog` 只在 `consoleActive` 时读日志/串口。列表/详情/控制台按需收集 metrics，根界面不再因 1Hz 采样重组。
-- 本机 `.\gradlew.bat :app:testDebugUnitTest` 可直接跑全部纯 JVM 单测（当前 60 套件 / 524 用例，6 个依赖宿主机 `qemu-img`/`qemu-io` 的用例按 `assumeTrue` 跳过）；Windows 32K 命令行限制由 `gradlew.bat` 的 PATH 净化 + `Test` 任务的 Manifest Pathing Jar 解决。
+- 本机 `.\gradlew.bat :app:testDebugUnitTest` 可直接跑全部纯 JVM 单测（当前 65 套件 / 561 用例，6 个依赖宿主机 `qemu-img`/`qemu-io` 的用例按 `assumeTrue` 跳过）；Windows 32K 命令行限制由 `gradlew.bat` 的 PATH 净化 + `Test` 任务的 Manifest Pathing Jar 解决。
 
 ## 仓库状态与发布
 
-- **统一侧载签名（2026-11-12）**：本机与 CI 必须用同一把 key，APK 才能互相覆盖升级。私钥**不进仓库**：本地放在 `~/.pocketvm/pocketvm-signing.jks`（或用 `-Ppvm.storeFile` / `PVM_KEYSTORE` 指路径），CI 由 workflow 从 Secret `SIGNING_KEY`（base64）解码到同一位置；`app/build.gradle.kts` 的 debug / perf 优先用 `signingConfigs["sideload"]`，找不到就回退 SDK 默认 debug key（新机器开箱能构建，只是签名不通用）。**CI（`apk-branch.yml` / `release.yml`）缺 `SIGNING_KEY` 时直接失败，不再回退 runner debug key**——2026-11-12 的主包就是回退到 runner 的 `ace986…` key，私钥随 runner 销毁，导致后续 Sideload 包无法覆盖（见 `docs/troubleshooting.md`）。固定口令是 `pocketvm-sideload`（非机密，保护对象是 .jks 文件）。**换 key 后手机上已装的旧包必须卸载重装一次**（签名不同无法覆盖）。
+- **统一侧载签名（2026-11-12）**：本机与 CI 必须用同一把 key，APK 才能互相覆盖升级。私钥**不进仓库**：本地放在 `~/.pocketvm/pocketvm-signing.jks`（或用 `-Ppvm.storeFile` / `PVM_KEYSTORE` 指路径），CI 由 workflow 从 Secret `SIGNING_KEY`（base64）解码到同一位置；`app/build.gradle.kts` 的 debug / perf 优先用 `signingConfigs["sideload"]`，找不到就回退 SDK 默认 debug key（新机器开箱能构建，只是签名不通用）。**CI（`apk-branch.yml` / `release.yml`）缺 `SIGNING_KEY` 时直接失败，不再回退 runner debug key**——2026-11-12 的主包就是回退到 runner 的 `ace986…` key，私钥随 runner 销毁，导致后续 Sideload 包无法覆盖（见 `docs/troubleshooting.md`）。固定口令是 `pocketvm-sideload`（非机密，保护对象是 .jks 文件）。**换 key 后手机上已装的旧包必须卸载重装一次**（签名不同无法覆盖）。**2026-12-26 再次换 key**：0.11.6 起使用新密钥 `CN=PocketVM`（证书 SHA-256 `FD:1B:EF:6D:2C:CB:8F:E7:47:A5:24:AE:72:C3:EB:47:9C:A2:24:82:D6:BC:6E:0C:F2:97:A7:1F:60:2C:14:F7`），本机 `~/.pocketvm/pocketvm-signing.jks` 与 GitHub Secret `SIGNING_KEY` 已同步更新；0.11.1–0.11.5 的 `CN=PocketVM Sideload`（`69c6c571…`）旧包需备份后卸载重装一次。
 - 这个工作副本**有 `.git`**（remote `https://github.com/Hinana0325/PocketVM.git`），历史 commit 正常可查（历史作者为 `Hinana0325`）。当前**没有配置** `user.name` / `user.email`，提交时必须显式 `-c user.name="PocketVM-<角色>" -c user.email="<role>@pocketvm.local"`，不要写 git config。**推送链路（2026-10-25 实测）**：github.com:443 可达，但沙箱默认无凭据（`gh` 未登录、沙箱 credential helper 不吐 github.com 凭据、agent-gateway 的 token 服务报 `Connector "github" is not authorized`）。授权形式有两种：① 用户在 CodeBuddy 设置页「连接器」授权 GitHub；② **用户直接给出 token**（0.10.9 即由用户提供 token 推送成功）。拿到 token 后用一次性 URL 推：`git push https://oauth2:${GITHUB_TOKEN}@github.com/Hinana0325/PocketVM.git main`（不动 origin 配置，无需事后清理；token 只经环境变量传递，绝不写进仓库）。这是对外可见的显式动作，未经用户确认不要跑。
 - **历史陷阱（0.10.9 收敛时实测，勿再踩）**：远端 main 曾被 `push_via_api.py` 逐 commit 重建，与本地旧历史**消息一一对应但 SHA 全不同**（本地 `d4b8989` ≡ 远端 `82484327`：140 个文件 blob 全部一致，仅 `scripts/release_0.10.5.py`、`release_0.10.6_and_0.10.8.py` 的可执行位被推成 755 而本地是 644）；且本地历史缺远端 0.10.5 及 7 个中间 commit（内容已含在后续 commit 里，累积树等价，无实质丢失）。**收敛方式：`git rebase --onto <远端main> <本地对应commit>` 后 fast-forward 推送，切勿 force push**。判断内容是否等价：API 递归比 tree/blob（本地 `git ls-tree -r -t` vs `GET /repos/Hinana0325/PocketVM/git/trees/<sha>?recursive=1`，注意比 mode 不只是 blob SHA）；git 协议 fetch 全历史在沙箱会卡死（>4 min），`--depth` 浅 fetch 或纯 API 比对快得多，push 增量则只要 1 秒。
 - `scripts/push_via_api.py` / `gh-sync.py` 是更早的 API 推送方案（读 `GH_TOKEN`、走 api.github.com git data API），为「git-over-HTTPS 不通 + 工作副本无 .git」的时代而写，两个前提现在都不成立；当前同样卡在拿不到 token。别被 gh-sync.py docstring 里「没有 .git」的旧描述误导。
