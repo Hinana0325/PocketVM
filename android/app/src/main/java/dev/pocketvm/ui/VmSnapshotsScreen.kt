@@ -49,6 +49,7 @@ fun VmSnapshotsScreen(
     var label by remember { mutableStateOf("") }
     var pendingRestore by remember { mutableStateOf<SnapshotMeta?>(null) }
     var pendingDelete by remember { mutableStateOf<SnapshotMeta?>(null) }
+    var pendingExportRaw by remember { mutableStateOf(false) }
 
     val blocked = st.blockReason != null
     val working = st.busy != null
@@ -109,6 +110,23 @@ fun VmSnapshotsScreen(
                         onClick = { snapVm.convertToQcow2() },
                         enabled = !live && !blocked && !working,
                     ) { Text("转换为 qcow2") }
+                }
+            }
+
+            // qcow2 导出 raw：独立文件、原盘保留，raw 按虚拟容量占存储须显式确认。
+            if (st.diskFormat == DiskConverter.Format.QCOW2) {
+                SectionCard(title = "磁盘格式", subtitle = "当前 qcow2 · 可导出 raw") {
+                    Text(
+                        "导出会生成独立的 disk-export.raw 文件，原 qcow2 保留不动，" +
+                            "虚拟机仍使用原盘。raw 会按虚拟容量占用存储空间，" +
+                            "导出文件已存在时不会覆盖。转换需在虚拟机停止时进行。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = { pendingExportRaw = true },
+                        enabled = !live && !blocked && !working,
+                    ) { Text("导出为 raw") }
                 }
             }
 
@@ -196,6 +214,27 @@ fun VmSnapshotsScreen(
                 }) { Text("恢复") }
             },
             dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("取消") } },
+        )
+    }
+
+    if (pendingExportRaw) {
+        AlertDialog(
+            onDismissRequest = { pendingExportRaw = false },
+            title = { Text("导出为 raw？") },
+            text = {
+                Text(
+                    "raw 镜像会按虚拟机的虚拟容量占用存储空间（qcow2 只占实际写入部分）。" +
+                        "导出生成独立文件 disk-export.raw，原 qcow2 不删除、不覆盖，" +
+                        "虚拟机仍使用原盘。空间不足或导出失败时原盘保持原状。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    snapVm.exportRaw()
+                    pendingExportRaw = false
+                }) { Text("确认导出") }
+            },
+            dismissButton = { TextButton(onClick = { pendingExportRaw = false }) { Text("取消") } },
         )
     }
 
