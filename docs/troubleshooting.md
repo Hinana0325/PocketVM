@@ -499,14 +499,30 @@ INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package dev.pocketvm signatures do 
 （13:30）才把 CI 改成从 Secret 恢复同一把 key；`dev.pocketvm.debug` 又是本机
 debug key `3b72ab67…`。三把 key 互不匹配，Android 一律拒绝覆盖。
 
-处理：旧私钥丢失时只能卸载重装；要保留 `Android/data/dev.pocketvm/files`
-里的虚拟机，先备份外部数据与 Room 配置，再卸载、安装、恢复。只是本地开发包
-签名不同，可改用 `-PpvmSideBySide=true` 生成 `dev.pocketvm.debug` 侧载包，
-不要动主包。
+处理：旧私钥丢失时只能卸载重装。**不备份直接卸载，虚拟机数据全部清空**
+（磁盘在 `Android/data/dev.pocketvm/files/vms/`，配置主存储 Room 在内部
+存储，卸载一并删除）。保留虚拟机的迁移步骤（issue #4）：
+
+1. 关机所有虚拟机（保证 qcow2 一致）。
+2. 把整个 `Android/data/dev.pocketvm/files/`（至少 `vms/` + `images/`）
+   复制到 Download 或电脑。perf 版包名 `dev.pocketvm.debug`，目录同理换包名；
+   两个包数据目录分开，不能互相覆盖。
+3. 每台虚拟机再导出一次诊断包，留着里面的 `config.json`（Room 的
+   live 配置）：0.11.4 及以前新建/改过的虚拟机，磁盘目录里没有或只有
+   过期的 `config.json` 镜像，恢复时要用诊断包这份覆盖
+   `vms/<id>/config.json`（id 须与目录名一致）。修复版起保存时自动同步
+   镜像，这一步可省。
+4. 卸载旧版、装新版，**先不要打开 App**，把 `files/` 复制回原位
+   （含第 3 步的 config.json），再首次打开。修复版起即使先打开了，
+   之后复制回来也会在下次启动时补导入识别。
+
+只是本地开发包签名不同，可改用 `-PpvmSideBySide=true` 生成
+`dev.pocketvm.debug` 侧载包，不要动主包。
 
 已堵住的复发点：`apk-branch.yml` / `release.yml` 在 `SIGNING_KEY` 缺失时直接
-失败，不再回退 runner debug key；本地构建仍允许回退（新机器开箱可编），但产物
-只适合临时安装，不能覆盖已发布的 `dev.pocketvm`。核对命令：
+失败，不再回退 runner debug key；本地构建仍允许回退（新机器开箱可编）但构建时会打醒目警告，产物
+只适合临时安装，不能覆盖已发布的 `dev.pocketvm`。release 构建类型
+也挂同一把侧载签名，不再产出未签名包。核对命令：
 
 ```
 apksigner verify --print-certs app-debug.apk

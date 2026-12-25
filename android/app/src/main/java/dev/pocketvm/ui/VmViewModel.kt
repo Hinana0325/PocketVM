@@ -332,7 +332,23 @@ class VmViewModel @Inject constructor(
             }
             _consoleLog.value = ConsoleLogState()
             withContext(Dispatchers.IO) { sshConsole.disconnect() }
-            val outcome = sessions.start(vm)
+            // 启动期未预期异常兜底转提示（issue #4）：VmSession/Host 都
+            // rethrow，这里不 catch 就会崩 App 闪退且不留 UI 线索。
+            val outcome = try {
+                sessions.start(vm)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _consoleLog.value = ConsoleLogState(log = sessions.readLog(vmId))
+                _ui.update {
+                    it.copy(
+                        busy = false,
+                        notice = "启动失败：${t.message ?: t.javaClass.simpleName}" +
+                            "（详情见控制台日志，可导出诊断包）",
+                    )
+                }
+                return@launch
+            }
             // The CD fell back to virtio-scsi: remember it so the next start skips
             // the crash entirely (AUTO no longer retries USB). Input is left as
             // configured — the downgrade now keeps USB key/tablet, and virtio
@@ -788,7 +804,7 @@ class VmViewModel @Inject constructor(
 
             _ui.update { it.copy(busy = true, notice = "已卸载安装介质，正在从虚拟磁盘重启…") }
             sessions.stop(vmId)
-            val started = sessions.start(updated) is LaunchOutcome.Started
+            val started = runCatching { sessions.start(updated) }.getOrNull() is LaunchOutcome.Started
             _consoleLog.value = _consoleLog.value.copy(log = sessions.readLog(vmId))
             _ui.update {
                 it.copy(

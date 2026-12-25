@@ -105,7 +105,7 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 ## 数据层（P2，2026-11-12，未验证）
 
 - **Room 2.7.2 + KSP 2.2.10-2.0.2**（KSP 第一段必须与 Kotlin 2.2.10 一致；room-ktx 自 2.7.0 起已并入 room-runtime，不要再引）。库 `pocketvm.db` v1，只有 `vm_configs` + `meta` 两张表；`exportSchema=false`，无 `fallbackToDestructiveMigration`——将来改表必须写 `Migration`，绝不能清库。
-- **一次性迁移**：首次启动把 `vms/<id>/config.json` 导进 Room（`VmConfigRepository.ensureMigrated`），数据 + 完成标记在同一个事务里；旧文件之后只读，不再写；`VmConfigStore.save/delete` 已删。读不出的 config.json 会被跳过（与旧版列表行为一致），文件留磁盘可手动恢复，跳过的 id 记 AgentFeed `room.migration_skipped`。诊断包里的 `config.json` 改写 Room 的 live 配置，不再拷磁盘旧文件。
+- **配置镜像与孤儿补导入**（issue #4 修复）：Room 是一手存储，每次保存同步一份镜像到 `vms/<id>/config.json`（`VmConfigStore.saveMirror`，原子写）；启动扫描（`VmConfigRepository.ensureMigrated`，每进程一次）把磁盘上有镜像、Room 里没有的 id 补导入（只补缺失、绝不覆盖现行行），并回填存量行的镜像。签名更换被迫卸载重装时，复制 `Android/data/<包名>/files` 回来即可恢复虚拟机，先打开 App 再复制也能在下次启动识别。读不出的 config.json（损坏、id 与目录名不一致）跳过，记 AgentFeed `room.migration_skipped`。诊断包里的 `config.json` 写 Room 的 live 配置。
 - **DataStore Preferences**：应用偏好是独立实例 `app_prefs`（主题：跟随系统/浅色/深色；新建默认值：上次新建的 CPU/内存/磁盘），与导航状态的 `nav_state` 分开。电池白名单提示仍是运行时状态，不进偏好。
 - **网络**：`NetworkMonitor`（ConnectivityManager + NetworkCallback，跟 App 走）是唯一网络状态源；`NetworkInfo.localIpv4()` 先走 ConnectivityManager 再回退枚举网卡；不做 Ping/Socket 检测。连接信息页新增「本机网络」卡。权限加了 `ACCESS_NETWORK_STATE`（普通权限）。
 - **SAF 已合规，无需改**：5 个文件选择器（ISO/驱动盘/固件/Android 磁盘/iOS 还原包）早就是 `ActivityResultContracts.OpenDocument()`，`IsoImporter` 早就把 `content://` 拷进应用私有目录再给 QEMU 真实路径。P2 只核对了这一点，没动代码。

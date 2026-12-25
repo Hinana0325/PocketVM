@@ -695,7 +695,16 @@ private class VncSession(port: Int, password: String?) {
                 synchronized(lock) {
                     ensureBitmap(frameBuffer.width, frameBuffer.height)
                     val target = bitmap ?: return
-                    for (rect in dirtyRects) {
+                    for (dirty in dirtyRects) {
+                        // 分辨率切换瞬间的旧尺寸脏区先与画布取交集，
+                        // setPixels 越界会抛异常崩 App（issue #4）。
+                        val rect = dirty.intersect(target.width, target.height)
+                            ?: continue
+                        if (rect.right > frameBuffer.width ||
+                            rect.bottom > frameBuffer.height
+                        ) {
+                            continue
+                        }
                         target.setPixels(
                             frameBuffer.pixels,
                             rect.y * frameBuffer.width + rect.x,

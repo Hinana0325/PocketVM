@@ -57,6 +57,14 @@ android {
         System.getenv("PVM_KEYSTORE")?.let { file(it) },
         File(System.getProperty("user.home"), ".pocketvm/pocketvm-signing.jks"),
     ).firstOrNull { it.isFile }
+    if (sideloadKeystore == null) {
+        // 静默回退是 issue #4 签名事故的复发点：产物装得上、却覆盖不了
+        // 官方包，用户只会在升级时撞上签名不匹配。至少构建时喊出来。
+        logger.warn(
+            "PocketVM: 未找到侧载签名 keystore（~/.pocketvm/pocketvm-signing.jks），" +
+                "本次构建回退 SDK debug key，产物无法覆盖已发布的 dev.pocketvm。",
+        )
+    }
     if (sideloadKeystore != null) {
         signingConfigs.create("sideload") {
             storeFile = sideloadKeystore
@@ -77,10 +85,12 @@ android {
         }
         release {
             isMinifyEnabled = false
+            // 与 debug/perf 同一把侧载 key，避免 assembleRelease 产物未签名装不上。
+            signingConfig = signingConfigs.findByName("sideload") ?: signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         // 侧载用的「性能版」：release 的运行时（非 debuggable，Compose 不带调试开销），
-        // 但用 debug 签名和相同的 dev.pocketvm.debug 包名，可以直接覆盖已装的 debug 版。
+        // 用同一把侧载签名；带 -PpvmSideBySide=true 时包名 dev.pocketvm.debug，与 debug 版是两个应用、数据目录分开，不能互相覆盖。
         // 构建：./gradlew :app:assemblePerf -PpvmSideBySide=true
         create("perf") {
             initWith(getByName("release"))

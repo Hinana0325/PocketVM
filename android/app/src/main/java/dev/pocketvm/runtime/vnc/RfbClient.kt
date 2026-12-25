@@ -209,6 +209,10 @@ class RfbClient(
             error = if (closed) null else "连接失败：${e.message}"
         } catch (e: Exception) {
             error = if (closed) null else "画面连接异常：${e.message}"
+        } catch (e: Throwable) {
+            // Error（OOM 等）也不能穿透读线程杀掉整个 App（issue #4 闪退
+            // 嫌疑二）：画面断开可以重连，App 闪退连 QEMU 状态都丢。
+            error = if (closed) null else "画面连接异常：${e.message ?: e.javaClass.simpleName}"
         } finally {
             decoders?.close()
             synchronized(writeLock) { output = null }
