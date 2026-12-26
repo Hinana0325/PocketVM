@@ -36,7 +36,12 @@ object QemuAssets {
     // 2024.02 fallback. Bumped from v6 so any install that already extracted
     // the v6 bundle re-extracts and picks up the TPM2 firmware — otherwise the
     // old marker short-circuits and the new image never reaches firmwareDir.
-    private const val MARKER = ".extracted-v7"
+    // v8: bundles edk2 2026.11 (plain + self-built TPM2 image) replacing 2026.08.
+    // Bumped so installs that already extracted v7 re-extract the new firmware.
+    // v9: rebuilds the self-built edk2 2026.11 TPM2 image with the TPM MMIO
+    // early-page-table mapping fix. Bumped so installs that already extracted
+    // the broken v8 TPM2 firmware re-extract the fixed bundle.
+    private const val MARKER = ".extracted-v9"
 
     /**
      * Independent marker for the `-L` data dir. v3 puts `efi-virtio.rom` at the

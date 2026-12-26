@@ -270,7 +270,7 @@ fun CreateBasicScreen(
         step = 1,
         title = "新建虚拟机",
         subtitle = if (isAvf) "Android AVF · pKVM 硬件虚拟化 · 串口终端"
-        else "QEMU 11.1.2 · TCG 软件模拟 · VNC 显示",
+        else "QEMU 11.2.0 · TCG 软件模拟 · VNC 显示",
         state = state,
         createVm = createVm,
         contentPadding = contentPadding,

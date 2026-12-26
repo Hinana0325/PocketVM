@@ -4,8 +4,8 @@ PocketVM：在未 Root 的 arm64 Android 手机上用 QEMU TCG 跑 Windows ARM64
 
 ## 当前状态与文档地图
 
-- 当前发布版 `0.11.6-qemu11.1.2-edk2026.08`（versionCode 64，2026-12-26 发布）；Win11 已真机到桌面。0.11.6 修复 issue #4（配置镜像/孤儿补导入、默认固件显式优先级、启动异常兜底）与内置 VNC「画面」首触即崩，16 KB 页对齐门禁收口，带出诊断增强、快照页 qcow2 导出 raw、Arch Linux ARM 客机到 XFCE 桌面（手工装机文档）；**0.11.6 起换用新侧载签名**（`CN=PocketVM`，证书 SHA-256 `FD:1B:EF:6D…`），旧版需备份后卸载重装一次。AVF 全链路与 VNC 手势/剪贴板真机未验。0.11.4 的 iDroid 十条学习点、0.11.3 的虚拟 TPM 2.0 开关（tpm.msc）真机验证仍待做。版本历史与验证结论单点存放在 `docs/changelog.md`，不要在别处复制一份。
-- **技术栈规则**：凡有官方（Google/JetBrains）方案的地方一律用官方的，不用自写替代品。例外：QEMU 11.1.2 + edk2（Windows / x86 等没有官方通用虚拟化方案；AVF 只跑 ARM64 Linux，不能替代它）、JSch（没有官方 SSH 库）、HiddenApiBypass 6.1（AVF 的 `android.system.virtualmachine.*` 是 @SystemApi，公开 `android.jar` 里没有，只能反射并在 Application.onCreate 放开隐藏 API 例外）。
+- 当前发布版 `0.12.0-qemu11.2.0-edk2026.11`（versionCode 65，2026-12-26 升级发布）；QEMU 11.2.0 + edk2 2026.11 + libtpms 0.10.3 + 新版运行时依赖（glib 2.90.3 / pixman 0.46.4 / libslirp 4.9.9 / pcre2 10.50 / libffi 3.8.3）与 Android 依赖升级；真机尚未复验；Win11 已真机到桌面。0.11.6 修复 issue #4（配置镜像/孤儿补导入、默认固件显式优先级、启动异常兜底）与内置 VNC「画面」首触即崩，16 KB 页对齐门禁收口，带出诊断增强、快照页 qcow2 导出 raw、Arch Linux ARM 客机到 XFCE 桌面（手工装机文档）；**0.11.6 起换用新侧载签名**（`CN=PocketVM`，证书 SHA-256 `FD:1B:EF:6D…`），旧版需备份后卸载重装一次。AVF 全链路与 VNC 手势/剪贴板真机未验。0.11.4 的 iDroid 十条学习点、0.11.3 的虚拟 TPM 2.0 开关（tpm.msc）真机验证仍待做。版本历史与验证结论单点存放在 `docs/changelog.md`，不要在别处复制一份。
+- **技术栈规则**：凡有官方（Google/JetBrains）方案的地方一律用官方的，不用自写替代品。例外：QEMU 11.2.0 + edk2 2026.11（Windows / x86 等没有官方通用虚拟化方案；AVF 只跑 ARM64 Linux，不能替代它）、JSch（没有官方 SSH 库）、HiddenApiBypass 6.1（AVF 的 `android.system.virtualmachine.*` 是 @SystemApi，公开 `android.jar` 里没有，只能反射并在 Application.onCreate 放开隐藏 API 例外）。
 - 平台状态与装机配方见 `docs/platforms.md`（Arch Linux ARM 客机 256 GB 盘扩容 / XFCE 桌面、无 App 的手工调试通道见 `docs/linux-guest-arch.md`）；项目全景见 `docs/project-overview.md`；阶段与版本节奏见 `docs/roadmap.md`；优化进度见 `docs/optimization-plan.md`。README 只留入口与索引，细节进对应文档、事实单点存放。
 
 ## 硬约束（动手前先读）
@@ -27,7 +27,7 @@ PocketVM：在未 Root 的 arm64 Android 手机上用 QEMU TCG 跑 Windows ARM64
 
 ## 两个执行层（0.10.26 起）
 
-- `libqemu-system-aarch64.so`：QEMU 11.1.2 + edk2，跑 Windows / Linux（`VmPlatform.UEFI_ARM64`）。
+- `libqemu-system-aarch64.so`：QEMU 11.2.0 + edk2 2026.11，跑 Windows / Linux（`VmPlatform.UEFI_ARM64`）。
 - `libqemu-inferno-system-aarch64.so`：ChefKiss Inferno（QEMU 10.0.2 fork）的 `t8030` 机型，跑 iPhone 11（`VmPlatform.APPLE_T8030`）。**不要互相替换**：启动参数、磁盘格式（raw NVMe vs qcow2）与显示链路完全不同。
 - Inferno 的 Android 构建在 WSL Alpine：NDK r27c，依赖 glib 2.80.5 / pixman 0.44.2 / libslirp 4.8.0 / libtasn1 4.19 / nettle 3.10.2 + gmp 6.3.0 / lzfse / libpng16。bionic 的 `sigsetjmp` 会跨线程 SIGILL，Inferno 用源码级替换（`util/pvm-pac-shim.S`，只在 Android 交叉编译时加入）；开机图路径用环境变量 `PVM_BOOTSPLASH` 覆盖（APK 里没有安装前缀）。这两处是源码补丁，重建前先确认还在。
 - iOS 资源（kernelcache / DeviceTree / SEP / trustcache / ticket / nvram / nvme.1–7）**不进仓库、不进 APK**：Apple 版权 + 25.8 GB 系统盘。走编辑页「导入还原包 zip」，落在 `vms/<id>/apple/`。
@@ -91,7 +91,7 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 
 ## Android 17（API 37，targetSdk 37）
 
-- 工具链：AGP 9.1.1（支持 API 37 的最低版本；AGP 9.0 最高只到 36.1）+ Gradle 9.3.1 + Kotlin 2.2.10（AGP 9.1 的 KGP 下限）+ compileSdk/targetSdk 37。AGP 9 内置 Kotlin，`kotlin-android` 插件已移除（与新 DSL 不兼容）；`kotlin-compose` / `kotlin-serialization` 仍显式应用，版本与 `kotlin` 对齐（Issue #1，CI 有检查）。Compose BOM 本次未动（2024.10.01）。**平台包名是 `platforms;android-37.0`，不是 `platforms;android-37`**：AGP 9 给 API 37 编了 minor 版本（37.0/37.1/37.2），仓库里没有裸的 android-37，写错 sdkmanager 只报 “Failed to find package”（2026-11-12 连踩两次）；build-tools 仍钉 36.0.0（AGP 9.1.1 的默认值），不跟 compileSdk 走。
+- 工具链（0.12.0 起）：AGP 9.5.3 + Gradle 9.6.0 + Kotlin 2.2.10（AGP 9.5 内置 KGP 默认/最低仍是 2.2.10，KSP 约束为 2.2.10-2.0.2；Kotlin 2.2.21 + KSP 2.2.21-2.0.5 会报 built-in Kotlin 不兼容，保持 2.2.10）+ compileSdk 37 且 `compileSdkMinor = 2`（Compose 1.13.x 要求 API 37.1+；平台包 `platforms;android-37.2`）/ targetSdk 37。AGP 9 内置 Kotlin，`kotlin-android` 插件已移除；`kotlin-compose` / `kotlin-serialization` 仍显式应用，版本与 `kotlin` 对齐（Issue #1，CI 有检查）。Compose BOM 2026.12.00。**平台包名带 minor（如 `platforms;android-37.2`），不是 `platforms;android-37`**；build-tools 仍 36.0.0（AGP 9.5 默认值）。4 GB 云构建机需 `kotlin.compiler.execution.strategy=in-process` + `org.gradle.jvmargs=-Xmx2048m`，否则 Gradle daemon 会被 OOM 杀。
 - 行为变更审计（2026-11-12，结论：无需改 Kotlin 代码）：
   - 本地网络权限 `ACCESS_LOCAL_NETWORK`：**回环（127.0.0.1）豁免**。VNC、QMP（unix socket）、SSH hostfwd 全走回环/域套接字，不受影响。局域网模式（0.0.0.0）若将来恢复，必须先声明并运行时申请该权限（见 `VncAccess` 注释）。
   - Safer Native DCL：只约束 `System.load()` 加载的 native 库；PocketVM 的执行层是 fork 出来的进程（exec），从不 `System.load()`，也没有 JNI，不受影响。
@@ -104,14 +104,14 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 
 ## 数据层（P2，2026-11-12，未验证）
 
-- **Room 2.7.2 + KSP 2.2.10-2.0.2**（KSP 第一段必须与 Kotlin 2.2.10 一致；room-ktx 自 2.7.0 起已并入 room-runtime，不要再引）。库 `pocketvm.db` v1，只有 `vm_configs` + `meta` 两张表；`exportSchema=false`，无 `fallbackToDestructiveMigration`——将来改表必须写 `Migration`，绝不能清库。
+- **Room 2.8.5 + KSP 2.2.10-2.0.2**（KSP 第一段必须与 Kotlin 2.2.10 一致；room-ktx 自 2.7.0 起已并入 room-runtime，不要再引）。库 `pocketvm.db` v1，只有 `vm_configs` + `meta` 两张表；`exportSchema=false`，无 `fallbackToDestructiveMigration`——将来改表必须写 `Migration`，绝不能清库。
 - **配置镜像与孤儿补导入**（issue #4 修复）：Room 是一手存储，每次保存同步一份镜像到 `vms/<id>/config.json`（`VmConfigStore.saveMirror`，原子写）；启动扫描（`VmConfigRepository.ensureMigrated`，每进程一次）把磁盘上有镜像、Room 里没有的 id 补导入（只补缺失、绝不覆盖现行行），并回填存量行的镜像。签名更换被迫卸载重装时，复制 `Android/data/<包名>/files` 回来即可恢复虚拟机，先打开 App 再复制也能在下次启动识别。读不出的 config.json（损坏、id 与目录名不一致）跳过，记 AgentFeed `room.migration_skipped`。诊断包里的 `config.json` 写 Room 的 live 配置。
 - **DataStore Preferences**：应用偏好是独立实例 `app_prefs`（主题：跟随系统/浅色/深色；新建默认值：上次新建的 CPU/内存/磁盘），与导航状态的 `nav_state` 分开。电池白名单提示仍是运行时状态，不进偏好。
 - **网络**：`NetworkMonitor`（ConnectivityManager + NetworkCallback，跟 App 走）是唯一网络状态源；`NetworkInfo.localIpv4()` 先走 ConnectivityManager 再回退枚举网卡；不做 Ping/Socket 检测。连接信息页新增「本机网络」卡。权限加了 `ACCESS_NETWORK_STATE`（普通权限）。
 - **SAF 已合规，无需改**：5 个文件选择器（ISO/驱动盘/固件/Android 磁盘/iOS 还原包）早就是 `ActivityResultContracts.OpenDocument()`，`IsoImporter` 早就把 `content://` 拷进应用私有目录再给 QEMU 真实路径。P2 只核对了这一点，没动代码。
 - **前台服务已合规，无需改**：`VmKeepAliveService` 已是 `specialUse` + `PROPERTY_SPECIAL_USE_FGS_SUBTYPE`、通知渠道、12h 唤醒锁、`START_NOT_STICKY`、`startForeground` 带类型、启动失败只记事件不崩 App；manifest 权限齐全。P2 只核对了规范，没动代码。
 - **没进 Room 的**：运行清单、诊断事件、AgentFeed 是追加型日志，仍走文件。
-- **P2 的头号构建风险**：KSP 插件与 AGP 9.1.1 内置 Kotlin 的配合未经验证——CI 若报 KSP 找不到 Kotlin 编译任务，备选是 kapt（已废弃但 Kotlin 2.2.10 仍可用）。其次是 Room 2.7.2（2025-06）与 Kotlin 2.2.10（2026）的组合未经官方对照表背书；当前最新稳定是 2.8.5，方案定 2.7.x，升 2.8.x 另议。
+- **KSP / Room 兼容性**：已验证 KSP 2.2.10-2.0.2 + AGP 9.5.3 可用；Kotlin/KSP 升 2.2.21 会与 AGP 9.5 内置 Kotlin 冲突，等待 AGP 9.6 稳定。Room 0.12.0 起为 2.8.5（KSP 同上）。
 - 验证（小米 14 Pro 真机）：首次启动后旧虚拟机全在、能正常启动；改一次配置、杀进程重进，配置还在；诊断包里的 config.json 与当前配置一致；ISO 导入流程不变；主题切换后重启还在；新建虚拟机默认沿用上次的 CPU/内存/磁盘；断网/切 Wi-Fi 后连接信息页的网络状态跟着变；前台服务保活如常。
 
 ## 性能调度（2026-11-12，未验证）
@@ -126,11 +126,11 @@ bash scripts/run-jvm-test.sh dev.pocketvm.LogTailReaderTest   # 纯 JVM 测试�
 
 ## 依赖注入与定时任务（P3，2026-11-12，未验证）
 
-- **Hilt 2.59.1 + androidx.hilt 1.3.0**。手写的 AppContainer 已删，依赖图由 Hilt 在编译期生成：`@HiltAndroidApp`（PocketVmApp）、`@AndroidEntryPoint`（MainActivity）、`@HiltViewModel`（VmViewModel，构造函数注入全部依赖）、`@HiltViewModel(assistedFactory=…)` + `@AssistedInject`（CreateVmViewModel——Hilt 不能直接注入另一个 ViewModel，vm 用 @Assisted 在 PocketVmRoot 的 `hiltViewModel { factory -> factory.create(vm) }` 里传）、`@Module`（di/AppModule，只放构造函数注入不够用的两处：Room databaseBuilder、NetworkMonitor 建完要 start）。其余依赖直接在类上写 `@Inject constructor`；`VmSessionHost` 是 `@Singleton`，按 vmId 持有多个 `VmSession`（多机同跑第一版）。版本选择：2.57 解开 Kotlinx Metadata 支持 Kotlin 2.2.0，2.57.1/2.57.2 修了 Gradle 插件在 Gradle 9.0.0 上的 transform 注册与 AGP 检测，**但 2.57.2 在 AGP 9.1.1 上应用即失败（“Android BaseExtension not found”，dagger#4944）**，2026-11-12 升到 2.59.1（要求 AGP 9.0+）；androidx.hilt 用 1.3.0——**1.4.0 要求 AGP 9.2.0+（官方 release notes：Compose compileSdk 升到 37），本项目 AGP 9.1.1 不能用**，与 P0 的 navigation 2.10.2 是同一个坑；1.3.0 起 `hiltViewModel()` 搬到 `hilt-lifecycle-viewmodel-compose`（包名 `androidx.hilt.lifecycle.viewmodel.compose`）。代码生成走 KSP，与 Room 共用 KSP 2.2.10-2.0.2。
+- **Hilt 2.61 + androidx.hilt 1.4.0**。手写的 AppContainer 已删，依赖图由 Hilt 在编译期生成：`@HiltAndroidApp`（PocketVmApp）、`@AndroidEntryPoint`（MainActivity）、`@HiltViewModel`（VmViewModel，构造函数注入全部依赖）、`@HiltViewModel(assistedFactory=…)` + `@AssistedInject`（CreateVmViewModel——Hilt 不能直接注入另一个 ViewModel，vm 用 @Assisted 在 PocketVmRoot 的 `hiltViewModel { factory -> factory.create(vm) }` 里传）、`@Module`（di/AppModule，只放构造函数注入不够用的两处：Room databaseBuilder、NetworkMonitor 建完要 start）。其余依赖直接在类上写 `@Inject constructor`；`VmSessionHost` 是 `@Singleton`，按 vmId 持有多个 `VmSession`（多机同跑第一版）。版本选择：0.12.0 起 Hilt 2.61 + androidx.hilt 1.4.0（要求 AGP 9.2+ / compileSdk 37.1+，当前 AGP 9.5.3 与 compileSdk 37.2 已满足）；1.3.0 起 `hiltViewModel()` 搬到 `hilt-lifecycle-viewmodel-compose`（包名 `androidx.hilt.lifecycle.viewmodel.compose`）。代码生成走 KSP，与 Room 共用 KSP 2.2.10-2.0.2。
 - **VmKeepAliveService 没进 Hilt**：它没有可注入的依赖（只用系统服务），加 `@AndroidEntryPoint` 是空转，不加。
 - **WorkManager 2.12.0**（最新稳定版，2026-09-23；2.12.0 起 minSdk 24，本项目 minSdk 30 不受影响）。只迁了一个任务：**日志清理**（`work/LogCleanupWorker`，每天一次，`setRequiresBatteryNotLow(true)`，KEEP）：删 `vms/<id>/logs/` 里 90 天前、且不在最近 20 次里的旧运行日志组（整组删），顺带清中断导入留下的 `*.part` / `*.tmp`（24 小时没动过）；绝不碰磁盘、vars.fd、config.json、镜像库、固件、AgentFeed、QMP socket。清理逻辑是纯函数（`LogCleanup.planRunSets` / `planTempFiles`），有纯 JVM 测试 `LogCleanupPolicyTest`；Worker 本身（@HiltWorker，注入 VmStorageLayout）与调度（`LogCleanupScheduler.enqueue`，PocketVmApp.onCreate 里排队一次）要真机验证。配置走 Hilt 的 HiltWorkerFactory：manifest 里用 `tools:node="remove"` 关掉 WorkManager 默认的 androidx.startup 初始化，PocketVmApp 实现 `Configuration.Provider`。
 - **没迁的（有意为之）**：VmSession 的健康/性能采样（5 秒/7 秒）、VmViewModel 的 1 秒日志轮询、控制台与诊断页的轮询——全是「VM 在跑 / 页面可见时才有意义」的实时循环，WorkManager 的可延后、能杀进程重跑的语义与它们完全不合，动了就是错。AgentFeed 与看门狗日志的轮转是写时单文件轮转（`.1`），有界，不用定时任务。导入复制、SSH 会话是用户当场发起的前台操作，不进 WorkManager。
-- **P3 的头号构建风险（已验证一半）**：Hilt 2.57.2 的 Gradle 插件在 AGP 9.1.1 上应用即失败（“Android BaseExtension not found”，CI 2026-11-12 实测），已升到 2.59.1；若 2.59.1 也失败，备选是放弃 Hilt、把 AppContainer 恢复回来（P3 是可选优化，不值得为它升 AGP）。其次是 androidx.hilt 1.3.0 与 Dagger 2.59.1 的配对未经官方对照表背书；再次是 Hilt 生成的 Application 注入时序（字段在 `super.onCreate()` 之前可用，AgentFeed 的 attach 与定时任务排队都依赖它）。
+- **Hilt 版本记录**：2.57.2 曾在 AGP 9.1.1 上报 “Android BaseExtension not found”；0.12.0 已升到 Hilt 2.61 + androidx.hilt 1.4.0，并在 AGP 9.5.3 上完成编译与单测验证。
 - 顺手修的一个旧问题：P1 加的 `ViewModelProvider(this)[VmViewModel::class.java]` 漏了 VmViewModel 的 import，之前那版 MainActivity 是编不过的，P3 接线时补上了。
 - 验证（小米 14 Pro 真机）：App 能正常启动；列表/启动/停止/VNC/QMP/SSH、诊断页一切如常；杀进程重进后注入与导航恢复都正常；`adb shell dumpsys jobscheduler` 能看到 log-cleanup 的周期任务（或等一天看 AgentFeed 的 `work.log_cleanup` 事件）；跑满 20 次以上的 VM、等一天，确认 90 天前的旧运行日志组被删、最近 20 组还在、正在跑的 VM 的日志没动、诊断包里的运行历史只剩最近的。
 

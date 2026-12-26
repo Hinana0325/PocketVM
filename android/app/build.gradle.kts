@@ -27,14 +27,16 @@ plugins {
 android {
     namespace = "dev.pocketvm"
     compileSdk = 37
+    // Compose 1.13.x（BOM 2026.12.00）要求 API 37.1+；AGP 9.5 用 compileSdkMinor 指定次版本。
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "dev.pocketvm"
         // memfd_create 是 API 30 符号，QEMU 执行层以 android30 为 target 编译。
         minSdk = 30
         targetSdk = 37
-        versionCode = 64
-        versionName = "0.11.6-qemu11.1.2-edk2026.08"
+        versionCode = 66
+        versionName = "0.12.0-qemu11.2.0-edk2026.11-vnc2"
 
         // 调试快照要带构建工具链版本；从版本目录取，避免手抄漂移。
         buildConfigField("String", "AGP_VERSION", "\"${libs.versions.agp.get()}\"")
@@ -141,7 +143,7 @@ val verifyQemuPacPatch by tasks.registering {
     // 全部在任务配置块内取本地值：Configuration Cache 下不允许任务闭包捕获 script 对象
     // （顶层 val / file(...) 都会被序列化成脚本引用）。
     val binary = layout.projectDirectory.file("src/main/jniLibs/arm64-v8a/libqemu-system-aarch64.so")
-    val expectedSha = "23f22b576fca0221dc261ed3eb0f887fdcac9b5ded3e98d294d6efad7a2f9f24"
+    val expectedSha = "0dd05699ae36eec401c573b94f53d9f649a5e474289a6bd30f49138f61515bd5"
     inputs.file(binary)
     doLast {
         val digest = MessageDigest.getInstance("SHA-256")

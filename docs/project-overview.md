@@ -38,7 +38,7 @@ flowchart TD
     end
 
     subgraph Exec["执行层（独立进程）"]
-        L["libqemu-system-aarch64.so — QEMU 11.1.2"]
+        L["libqemu-system-aarch64.so — QEMU 11.2.0"]
         M["libqemu-inferno-system-aarch64.so — Inferno（iOS）"]
     end
 
@@ -69,7 +69,7 @@ flowchart TD
 
 | 平台 | 执行层 | 状态 |
 |------|--------|------|
-| **Windows / Linux ARM64** | `libqemu-system-aarch64.so`（QEMU 11.1.2 + edk2） | ✅ Win11 已到桌面 |
+| **Windows / Linux ARM64** | `libqemu-system-aarch64.so`（QEMU 11.2.0 + edk2） | ✅ Win11 已到桌面 |
 | **iPhone 11（iOS）** | `libqemu-inferno-system-aarch64.so`（Inferno，QEMU 10.0.2 fork） | ⚠️ 卡在 data-protection panic，需重新 restore |
 | **Android ARM64** | 复用 UEFI 链路，导入预制磁盘镜像 | ⚠️ 实验阶段 |
 | **Linux（AVF 加速）** | Android AVF（pKVM + crosvm，第三方 APK 反射 @SystemApi + HiddenApiBypass） | main 未发版；真机未验证（小米 14 Pro 无 pKVM，见 [platforms.md](platforms.md) 的「真机探测结论」） |
@@ -82,13 +82,13 @@ flowchart TD
 |----|------|
 | 语言 | Kotlin 2.2.10 |
 | UI | Jetpack Compose（BOM 2024.10.01） |
-| 构建 | AGP 9.1.1 / Gradle 9.3.1 / compileSdk 37（Android 17） |
+| 构建 | AGP 9.5.3 / Gradle 9.6.0 / compileSdk 37.2（minor 2，Android 17） |
 | DI | Hilt 2.59.1 |
 | 数据 | Room 2.7.2 + DataStore Preferences |
 | 导航 | Navigation Compose |
 | 定时任务 | WorkManager 2.12.0（日志清理） |
-| 执行层 | QEMU 11.1.2 TCG / Inferno（iOS）/ AVF（pKVM，仅 ARM64 Linux） |
-| 固件 | edk2 2026.08（AAVMF，64 MiB pflash） |
+| 执行层 | QEMU 11.2.0 TCG / Inferno（iOS）/ AVF（pKVM，仅 ARM64 Linux） |
+| 固件 | edk2 2026.11（AAVMF，64 MiB pflash） |
 
 ---
 

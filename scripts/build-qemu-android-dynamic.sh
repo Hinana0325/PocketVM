@@ -23,8 +23,14 @@
 #   产物：$WORK/out-jni/*.so（直接 cp 到 app/src/main/jniLibs/arm64-v8a/）
 #
 set -euo pipefail
-QEMU_VERSION="${QEMU_VERSION:-11.1.2}"
-GLIB_VERSION="${GLIB_VERSION:-2.80.5}"
+QEMU_VERSION="${QEMU_VERSION:-11.2.0}"
+GLIB_VERSION="${GLIB_VERSION:-2.90.3}"
+PCRE2_VERSION="${PCRE2_VERSION:-10.50}"
+LIBFFI_VERSION="${LIBFFI_VERSION:-3.8.3}"
+PIXMAN_VERSION="${PIXMAN_VERSION:-0.46.4}"
+LIBSLIRP_VERSION="${LIBSLIRP_VERSION:-4.9.9}"
+GVDB_REV="${GVDB_REV:-2b42fc75f09dbe1cd1057580b5782b08f2dcb400}"
+DTC_COMMIT="${DTC_COMMIT:-b6910bec11614980a21e46fbccc35934b671bd81}"
 API="${API:-30}"
 WORK="${WORK:-$(pwd)/.build-qemu}"
 NDK="${NDK:-${ANDROID_NDK_ROOT:-$WORK/ndk}}"
@@ -70,19 +76,24 @@ prepare() {
     command -v ninja >/dev/null || die "需要 ninja"
     command -v patchelf >/dev/null || die "需要 patchelf（apt install patchelf）"
 
-    ensure_src "qemu-v${QEMU_VERSION}" "https://gitlab.com/qemu-project/qemu/-/archive/v${QEMU_VERSION}/qemu-v${QEMU_VERSION}.tar.gz" qemu.tar.gz
+    # QEMU 官方发布包内含 pc-bios 固件（含 edk2 fd），比 GitLab 源码归档完整；
+    # 解压目录是 qemu-<ver>，脚本内部统一用 qemu-v<ver> 软链。
+    ensure_src "qemu-v${QEMU_VERSION}" "https://download.qemu.org/qemu-${QEMU_VERSION}.tar.xz" qemu.tar.xz
     # GNOME 自己的源在某些网络下会对每次连接 reset（实测在这里连续失败），所以 glib
     # 走 GNOME 的官方 GitHub 镜像 —— 也就是上面注释里一直在用的那种取法。
     ensure_src "glib-*" "https://codeload.github.com/GNOME/glib/tar.gz/refs/tags/${GLIB_VERSION}" glib.tar.gz
-    ensure_src "pcre2-*" "https://codeload.github.com/PCRE2Project/pcre2/tar.gz/refs/tags/pcre2-10.44" pcre2.tar.gz
-    ensure_src "libffi-*" "https://codeload.github.com/libffi/libffi/tar.gz/refs/tags/v3.4.6" libffi.tar.gz
-    ensure_src "pixman-*" "https://cairographics.org/releases/pixman-0.44.2.tar.gz" pixman.tar.gz
-    ensure_src "libslirp-*" "https://gitlab.freedesktop.org/slirp/libslirp/-/archive/v4.8.0/libslirp-v4.8.0.tar.gz" libslirp.tar.gz
-    ensure_src "gvdb" "https://codeload.github.com/GNOME/gvdb/tar.gz/0854af0fdb6d527a8d1999835ac2c5059976c210" gvdb.tar.gz
+    ensure_src "pcre2-*" "https://codeload.github.com/PCRE2Project/pcre2/tar.gz/refs/tags/pcre2-${PCRE2_VERSION}" pcre2.tar.gz
+    ensure_src "libffi-*" "https://codeload.github.com/libffi/libffi/tar.gz/refs/tags/v${LIBFFI_VERSION}" libffi.tar.gz
+    ensure_src "pixman-*" "https://cairographics.org/releases/pixman-${PIXMAN_VERSION}.tar.gz" pixman.tar.gz
+    ensure_src "libslirp-*" "https://gitlab.freedesktop.org/slirp/libslirp/-/archive/v${LIBSLIRP_VERSION}/libslirp-v${LIBSLIRP_VERSION}.tar.gz" libslirp.tar.gz
+    ensure_src "gvdb" "https://codeload.github.com/GNOME/gvdb/tar.gz/${GVDB_REV}" gvdb.tar.gz
 
     for f in qemu glib pcre2 libffi pixman libslirp; do
         ls -d "$SRC/${f}-"*/ >/dev/null 2>&1 || tar -xf "$SRC/$f.tar."* -C "$SRC"
     done
+    if [ ! -e "$SRC/qemu-v${QEMU_VERSION}" ] && [ -d "$SRC/qemu-${QEMU_VERSION}" ]; then
+        ln -s "qemu-${QEMU_VERSION}" "$SRC/qemu-v${QEMU_VERSION}"
+    fi
 
     cat > "$WORK/android-aarch64.ini" <<EOF
 [binaries]
@@ -139,8 +150,9 @@ build_deps() {
 
     log "glib (shared)"
     ( cd "$SRC"/glib-* && \
-      [ -d subprojects/gvdb ] || { mkdir -p subprojects && tar -xzf "$SRC/gvdb.tar.gz" -C subprojects && \
+      [ -f subprojects/gvdb/meson.build ] || { rm -rf subprojects/gvdb; mkdir -p subprojects && tar -xzf "$SRC/gvdb.tar.gz" -C subprojects && \
         mv subprojects/gvdb-* subprojects/gvdb; }
+      [ -f subprojects/gvdb.wrap ] && sed -i "s|^revision=.*|revision=${GVDB_REV}|" subprojects/gvdb.wrap
       rm -rf build-android && \
       meson setup build-android . --cross-file "$WORK/android-aarch64.ini" \
         --prefix="$PREFIX" --default-library=shared --buildtype=release \
@@ -150,10 +162,41 @@ build_deps() {
       ninja -C build-android -j"$JOBS" >/dev/null && ninja -C build-android install >/dev/null )
 
     log "libslirp (shared)"
-    ( cd "$SRC"/libslirp-* && rm -rf build-android && \
+    ( cd "$SRC"/libslirp-* && \
+      # Android/lld: 空 rpath 会被 clang 当成缺少参数，吞掉紧随其后的
+      # --version-script / --start-group；显式给 $ORIGIN 并跳过 version script。
+      python3 - meson.build <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text()
+s = s.replace(
+    "if cc.has_link_argument('-Wl,--version-script,@0@/@1@'.format(meson.current_source_dir(), 'src/libslirp.test.map'))",
+    "if host_machine.system() != 'android' and cc.has_link_argument('-Wl,--version-script,@0@/@1@'.format(meson.current_source_dir(), 'src/libslirp.test.map'))",
+    1,
+)
+old = """  lib = library('slirp', sources,
+    version : lt_version,
+    c_args : cargs,
+    link_args : libvflag + vflag,
+    link_depends : mapfile,
+    dependencies : libslirp_deps,
+    install : install_devel or get_option('default_library') == 'shared',
+  )"""
+new = old.replace(
+    "    install : ",
+    "    build_rpath : '$ORIGIN',\n    install_rpath : '$ORIGIN',\n    install : ",
+    1,
+)
+if old in s:
+    s = s.replace(old, new, 1)
+p.write_text(s)
+PY
+      rm -rf build-android && \
       meson setup build-android . --cross-file "$WORK/android-aarch64.ini" \
         --prefix="$PREFIX" --default-library=shared --buildtype=release >/dev/null && \
-      ninja -C build-android -j"$JOBS" >/dev/null && ninja -C build-android install >/dev/null )
+      ninja -C build-android -j"$JOBS" libslirp.so >/dev/null && \
+      meson install -C build-android --no-rebuild >/dev/null )
 }
 
 patch_qemu() {
@@ -216,6 +259,15 @@ build_qemu() {
             log "复用 dtc 子项目：$dtc_src"
         fi
     fi
+    # QEMU 官方 tar.xz 不带 subprojects/dtc；meson 的 wrap 在受限网络会去
+    # gitlab 拉取失败，因此这里预置 QEMU dtc.wrap 指定的那个 commit。
+    if [ ! -d "$q/subprojects/dtc" ]; then
+        mkdir -p "$q/subprojects"
+        git clone --quiet https://gitlab.com/qemu-project/dtc.git "$q/subprojects/dtc"
+        git -C "$q/subprojects/dtc" checkout --quiet "$DTC_COMMIT"
+        rm -rf "$q/subprojects/dtc/.git"
+        log "拉取 dtc 子项目：$DTC_COMMIT"
+    fi
 
     # The Debian `+ds` tarball strips the prebuilt firmware blobs from pc-bios.
     # meson still needs the edk2 .fd.bz2 inputs, so reuse them from an earlier
@@ -245,7 +297,7 @@ build_qemu() {
         --target-list=aarch64-softmmu \
         --prefix="$OUT" --enable-tools --disable-werror \
         --without-default-features \
-        --enable-tcg --enable-vnc --enable-slirp --enable-fdt=internal --enable-pixman \
+        --enable-tcg --enable-vnc --enable-slirp --enable-fdt=internal --enable-pixman --enable-tpm \
         --disable-docs --disable-guest-agent --disable-plugins --disable-install-blobs \
         --extra-cflags="-I$PREFIX/include" \
         --extra-ldflags="-L$PREFIX/lib -Wl,-rpath,\$ORIGIN -Wl,--enable-new-dtags -Wl,-z,max-page-size=16384" \

@@ -55,7 +55,7 @@ cd android                      # Gradle 根是 android/，不是仓库根
 `(p_vaddr - p_offset) % 0x4000 != 0`，构建失败并列出具体库与段；必须重新构建对应变体才能更新
 `outputs/apk/` 下的产物（旧 `app-perf.apk` 曾因未重建而残留 7 个 0x1000 的库）。
 
-`versionCode` / `versionName` 是给用户判断"手机上是哪一版"用的，格式 `<版本>-qemu<QEMU 版本>-edk<edk2 版本>`，当前为 `0.11.6-qemu11.1.2-edk2026.08`（versionCode 64）。**换了执行层或固件必须同时改对应段**，否则日志和 APK 对不上号；版本号由 PM 在合并时统一升，分支内不要改。
+`versionCode` / `versionName` 是给用户判断"手机上是哪一版"用的，格式 `<版本>-qemu<QEMU 版本>-edk<edk2 版本>`，当前为 `0.12.0-qemu11.2.0-edk2026.11`（versionCode 65）。**换了执行层或固件必须同时改对应段**，否则日志和 APK 对不上号；版本号由 PM 在合并时统一升，分支内不要改。
 
 ## 3. 提交前自检
 

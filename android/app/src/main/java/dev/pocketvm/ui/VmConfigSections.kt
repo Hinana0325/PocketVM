@@ -129,7 +129,7 @@ fun IdentitySection(draft: VmConfig, createVm: CreateVmViewModel) {
             VmPlatform.values().forEach { platform ->
                 val description = when (platform) {
                     VmPlatform.UEFI_ARM64 ->
-                        "QEMU 11.1.2 + edk2，跑 Windows / Linux，TCG 软件模拟"
+                        "QEMU 11.2.0 + edk2，跑 Windows / Linux，TCG 软件模拟"
                     VmPlatform.APPLE_T8030 ->
                         "Inferno t8030 机型，模拟 iPhone 11（A13），加载 iOS 还原包资源"
                     VmPlatform.ANDROID_ARM64 ->

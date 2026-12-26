@@ -5,7 +5,7 @@ Kotlin/Compose 只做配置、状态与进程监督；QEMU 是独立进程，崩
 目标设备：小米 14 Pro（骁龙 8 Gen 3），未 Root。定位是开发者导向的移动端虚拟化实验室，
 见 [docs/roadmap.md](docs/roadmap.md)。
 
-> **当前状态：0.11.6 已发布**（2026-12-26；QEMU 11.1.2 / edk2 2026.08）。
+> **当前状态：0.12.0 已构建**（2026-12-26；QEMU 11.2.0 / edk2 2026.11，待真机复验）。
 > 真机已验证两条到桌面的路径：预装优化好的 Windows 11 ARM64 磁盘导入后启动到桌面，
 > 以及 Arch Linux ARM 在 QEMU 里装到 XFCE 桌面（2026-12-25，见下图）。
 > **还没通的是在手机上从原版 Win11 ISO 全新安装**：2026-12-24 真机复验停在空白转圈页
@@ -43,7 +43,7 @@ cd android
 
 | 能力 | 状态 |
 | --- | --- |
-| QEMU 11.1.2 + edk2 2026.08（TCG，动态 PIE） | 已编入 APK；预装 Win11 盘导入后真机到桌面，手机上从 ISO 全新安装仍停在转圈页（2026-12-24） |
+| QEMU 11.2.0 + edk2 2026.11（TCG，动态 PIE） | 已编入 APK；预装 Win11 盘导入后真机到桌面，手机上从 ISO 全新安装仍停在转圈页（2026-12-24） |
 | Linux（QEMU，Arch Linux ARM） | 真机到 XFCE 桌面（2026-12-25，手工装机，App 内暂无 Linux 导入向导） |
 | 配置校验 + 中文错误提示、启动降级阶梯、QMP 优雅关机 | 已实现 |
 | qcow2 磁盘置备（精简置备）与 qcow2 ⇄ raw 转换 | 已实现；转换真机验证待做 |
@@ -94,7 +94,7 @@ cd android
 ## 许可证
 
 - 自有代码 **MIT**，见 [LICENSE](LICENSE)。
-- 随 APK 分发的第三方二进制（QEMU 11.1.2、ChefKiss Inferno、swtpm、edk2/AAVMF
+- 随 APK 分发的第三方二进制（QEMU 11.2.0、ChefKiss Inferno、swtpm、edk2/AAVMF
   固件及依赖库）**不属于 MIT 范围**，各自遵循上游许可证；完整清单见
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与
   [docs/third-party-sources.md](docs/third-party-sources.md)。

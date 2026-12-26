@@ -90,7 +90,7 @@ class QemuEnvironment @Inject constructor(@ApplicationContext context: Context) 
     /**
      * ChefKiss Inferno 的 iOS 执行层（`libqemu-inferno-system-aarch64.so`）。
      * 与主执行层并存：它只认 `t8030` 机型，Windows/Linux 那条链路继续用原来的
-     * QEMU 11.1.2。找不到时返回 null，由 iOS 机型的启动路径给出明确错误。
+     * QEMU 11.2.0。找不到时返回 null，由 iOS 机型的启动路径给出明确错误。
      */
     fun resolveInferno(layout: VmStorageLayout): QemuBinary? {
         val nativeLibDir = appContext.applicationInfo?.nativeLibraryDir?.let { File(it) }

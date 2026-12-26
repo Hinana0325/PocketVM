@@ -13,15 +13,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -95,6 +102,12 @@ fun VncConsoleTab(
     running: Boolean,
     vncPort: Int,
     onGuestCombo: (List<String>) -> Unit,
+    /** 是否处于横屏/竖屏全屏画布模式（隐藏 Tab、按键面板和系统栏）。 */
+    fullscreen: Boolean = false,
+    /** 全屏时当前是否横屏；进入全屏默认横屏，可在全屏内切换。 */
+    landscape: Boolean = true,
+    onFullscreenChange: (Boolean) -> Unit = {},
+    onLandscapeChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (!running) {
@@ -174,6 +187,13 @@ fun VncConsoleTab(
     val sticky = remember(session) { StickyModifiers() }
     var stickyVersion by remember(session) { mutableIntStateOf(0) }
     var showSendText by remember(vm.id) { mutableStateOf(false) }
+    // 进入/切换全屏方向时收起软键盘并还原缩放，保证首次看到的画面完整居中。
+    LaunchedEffect(fullscreen) {
+        if (fullscreen) keyboardOn = false
+    }
+    LaunchedEffect(fullscreen, landscape) {
+        if (fullscreen) view.value = ViewTransform()
+    }
 
     fun sendPanelKey(keysym: Int) {
         session.sendKeyTap(sticky.apply(keysym))
@@ -186,6 +206,7 @@ fun VncConsoleTab(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        if (!fullscreen) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = PocketTokens.Spacing.lg, vertical = PocketTokens.Spacing.sm),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -201,12 +222,21 @@ fun VncConsoleTab(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            if (session.status is VncStatus.Disconnected) {
-                OutlinedButton(onClick = { reconnectKey++ }) { Text("重新连接") }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (session.status is VncStatus.Disconnected) {
+                    OutlinedButton(onClick = { reconnectKey++ }) { Text("重新连接") }
+                }
+                Button(
+                    onClick = { keyboardOn = !keyboardOn },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(if (keyboardOn) "收起键盘" else "键盘")
+                }
             }
-            Button(onClick = { keyboardOn = !keyboardOn }) {
-                Text(if (keyboardOn) "收起键盘" else "键盘")
-            }
+        }
         }
 
         Box(
@@ -372,6 +402,74 @@ fun VncConsoleTab(
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
+            if (fullscreen) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FullscreenOverlayButton(
+                        label = if (landscape) "切换竖屏" else "切换横屏",
+                        onClick = { onLandscapeChange(!landscape) },
+                    )
+                }
+                val status = session.status
+                if (status is VncStatus.Disconnected) {
+                    Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            status.error ?: "已断开",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        FullscreenOverlayButton(
+                            label = "重新连接",
+                            onClick = { reconnectKey++ },
+                        )
+                    }
+                }
+            }
+            // 视频播放器式的画面内悬浮放大/退出按钮：不占顶栏和按键面板的位置，
+            // 直接叠在黑色画布右下角，半透明圆底保证亮暗画面都看得清。
+            if (fullscreen) {
+                IconButton(
+                    onClick = { onFullscreenChange(false) },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(10.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                ) {
+                    Icon(
+                        imageVector = PocketVmIcons.FullscreenExit,
+                        contentDescription = "退出全屏",
+                        tint = Color.White,
+                    )
+                }
+            } else {
+                IconButton(
+                    onClick = {
+                        keyboardOn = false
+                        onFullscreenChange(true)
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                ) {
+                    Icon(
+                        imageVector = PocketVmIcons.Fullscreen,
+                        contentDescription = "全屏放大",
+                        tint = Color.White,
+                    )
+                }
+            }
             // 隐藏输入框接软键盘：哨兵空格让退格可感知，组词中不发送，
             // 提交后逐字转 keysym 并重置。非 ASCII 走 Unicode keysym，
             // QEMU usb-kbd 键表大概率丢弃，仍以 ASCII 为准。
@@ -404,6 +502,7 @@ fun VncConsoleTab(
         }
 
         // ---- 阶段 2/3 输入面板 ----
+        if (!fullscreen) {
         val latched = remember(stickyVersion) { sticky.latchedKeysyms() }
         val connected = session.status is VncStatus.Connected
         Column(
@@ -566,6 +665,7 @@ fun VncConsoleTab(
             Text(
                 if (latched.isEmpty()) {
                     "单指=左键（拖动为拖拽），长按/双指点按=右键，双指滑动=滚轮，双指捏合=缩放；" +
+                        "点画面右下角放大按钮可横屏沉浸铺满，全屏内可切换横竖屏或点右下角按钮退出；" +
                         "修饰键点亮后作用于下一次按键。外部 VNC 客户端仍可同时连接。"
                 } else {
                     "已粘滞修饰键：下一次按键会带上它，然后自动释放（再点一次取消）。"
@@ -573,6 +673,7 @@ fun VncConsoleTab(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
         }
     }
 
@@ -584,6 +685,24 @@ fun VncConsoleTab(
                 showSendText = false
             },
         )
+    }
+}
+
+/** 全屏画面上的半透明操作按钮，不抢走整块黑色画布的视觉焦点。 */
+@Composable
+private fun FullscreenOverlayButton(
+    label: String,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.Black.copy(alpha = 0.62f),
+            contentColor = Color.White,
+        ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall)
     }
 }
 

@@ -243,7 +243,7 @@ fun VmConnectionScreen(
     }
 }
 
-/** Stitch 的协议横幅：只写真实值——VNC/RFB 3.8、仅本机、显示设备、QEMU 11.1.2 TCG。 */
+/** Stitch 的协议横幅：只写真实值——VNC/RFB 3.8、仅本机、显示设备、QEMU 11.2.0 TCG。 */
 @Composable
 fun DisplayProtocolBanner(vm: VmConfig, running: Boolean) {
     Row(
@@ -277,7 +277,7 @@ fun DisplayProtocolBanner(vm: VmConfig, running: Boolean) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "显示 ${vm.displayDevice.label} · QEMU 11.1.2 · TCG 软件模拟",
+                "显示 ${vm.displayDevice.label} · QEMU 11.2.0 · TCG 软件模拟",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

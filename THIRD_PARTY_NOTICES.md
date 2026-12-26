@@ -6,18 +6,18 @@ PocketVM 自有代码（Kotlin/Compose 管理层、脚本、文档）采用 **MI
 
 ## 1. 随 APK/仓库分发的组件
 
-### 1.1 执行层：QEMU 11.1.2（主执行层，Windows/Linux/Android 平台）
+### 1.1 执行层：QEMU 11.2.0（主执行层，Windows/Linux/Android 平台）
 
 | 组件 | 版本 | 许可证 | 在仓库中的形态 |
 | --- | --- | --- | --- |
-| QEMU | 11.1.2 | GPL-2.0-only | `jniLibs/arm64-v8a/libqemu-system-aarch64.so`、`libqemu-img.so` |
-| QEMU 运行时数据（keymaps） | QEMU 11.1.2 | GPL-2.0-only | `assets/qemu/keymaps/` |
+| QEMU | 11.2.0 | GPL-2.0-only | `jniLibs/arm64-v8a/libqemu-system-aarch64.so`、`libqemu-img.so` |
+| QEMU 运行时数据（keymaps） | QEMU 11.2.0 | GPL-2.0-only | `assets/qemu/keymaps/` |
 | `efi-virtio.rom`（网卡 option ROM） | QEMU pc-bios 随包构建（源自 iPXE） | GPL-2.0-or-later（上游声明） | `assets/qemu/efi-virtio.rom` |
-| glib | 2.80.5 | LGPL-2.1-or-later | `libglib-2.0.so` |
-| pixman | 0.44.2 | MIT | `libpixman-1.so` |
-| libslirp | 4.8.0 | BSD-3-Clause | `libslirp.so` |
-| pcre2 | 10.44 | BSD-3-Clause | `libpcre2-8.so` |
-| libffi | 3.4.6 | MIT | `libffi.so` |
+| glib | 2.90.3 | LGPL-2.1-or-later | `libglib-2.0.so` |
+| pixman | 0.46.4 | MIT | `libpixman-1.so` |
+| libslirp | 4.9.9 | BSD-3-Clause | `libslirp.so` |
+| pcre2 | 10.50 | BSD-3-Clause | `libpcre2-8.so` |
+| libffi | 3.8.3 | MIT | 构建期使用（未单独随包分发） |
 | libfdt（QEMU 内置 dtc） | 随 QEMU 源码 | GPL-2.0-or-later OR BSD-2-Clause（双许可） | 静态编入执行层 |
 | proxy-libintl / libintl | PocketVM 构建的兼容层 | LGPL-2.1-or-later（随上游 Termux proxy-libintl） | `libintl.so` |
 | gvdb | 随 glib 构建 | LGPL-2.1-or-later | 构建期使用 |
@@ -43,20 +43,20 @@ PocketVM 自有代码（Kotlin/Compose 管理层、脚本、文档）采用 **MI
 对 Inferno 源码的本地修改与构建步骤见 [docs/inferno-android.md](docs/inferno-android.md)；
 PAT 补丁文件为 `scripts/inferno-pvm-pac-shim.S` / `.c`。
 
-### 1.3 执行层：swtpm 0.10.2 + libtpms 0.10.2（TPM 2.0，阶段 2）
+### 1.3 执行层：swtpm 0.10.2 + libtpms 0.10.3（TPM 2.0，阶段 2）
 
 | 组件 | 版本 | 许可证 | 在仓库中的形态 |
 | --- | --- | --- | --- |
 | swtpm | 0.10.2 | BSD-3-Clause | `jniLibs/arm64-v8a/libswtpm.so`（POC 的 `bin/swtpm` 改名） |
-| libtpms | 0.10.2 | BSD-3-Clause | `jniLibs/arm64-v8a/libtpms.so` |
+| libtpms | 0.10.3 | BSD-3-Clause | `jniLibs/arm64-v8a/libtpms.so` |
 | libswtpm_libtpms | 0.10.2（随 swtpm） | BSD-3-Clause | `jniLibs/arm64-v8a/libswtpm_libtpms.so` |
 | GLib | 2.80.5 | LGPL-2.1-or-later | 静态嵌进 `libswtpm_libtpms.so` |
 | json-glib | 1.8.0 | LGPL-2.1-or-later | 静态嵌进 `libswtpm_libtpms.so` |
 | libtasn1 | 4.19.0 | LGPL-2.1-or-later | 静态嵌进 `libswtpm_libtpms.so` |
-| pcre2 | 10.44 | BSD-3-Clause | 静态嵌进 `libswtpm_libtpms.so` |
+| pcre2 | 10.50 | BSD-3-Clause | 静态嵌进 `libswtpm_libtpms.so` |
 | libffi | 3.4.6 | MIT | 静态嵌进 `libswtpm_libtpms.so` |
 | GMP | 6.3.0 | LGPL-3.0-or-later OR GPL-2.0-or-later | 静态嵌进 `libswtpm_libtpms.so` |
-| OpenSSL | 3.5.9 | Apache-2.0 | 静态嵌进 `libtpms.so` |
+| OpenSSL | 3.5.9 | Apache-2.0 | 静态嵌进 `libtpms.so`（0.12.0 重新以 OpenSSL 3.5.9 静态编译 libtpms 0.10.3） |
 
 构建见 [docs/third-party-sources.md](docs/third-party-sources.md) 第 3 节；Bionic 适配补丁
 （`index()`/`rindex()` 改 `strchr()`）在仓库外的 POC 目录 `patches/` 下。
@@ -71,8 +71,8 @@ PAT 补丁文件为 `scripts/inferno-pvm-pac-shim.S` / `.c`。
 
 | 组件 | 版本 | 许可证 | 在仓库中的形态 |
 | --- | --- | --- | --- |
-| AAVMF（ArmVirtQemu，edk2，TPM2 开启，自编） | 2026.08 + TPM2_ENABLE | BSD-2-Clause-Patent | `assets/firmware/QEMU_EFI-2026.08-TPM2-RELEASE.fd.gz` |
-| AAVMF（ArmVirtQemu，edk2） | 2026.08（普通版） | BSD-2-Clause-Patent | `assets/firmware/QEMU_EFI-2026.08.fd.gz` |
+| AAVMF（ArmVirtQemu，edk2，TPM2 开启，自编） | 2026.11 + TPM2_ENABLE | BSD-2-Clause-Patent | `assets/firmware/QEMU_EFI-2026.11-TPM2-RELEASE.fd.gz` |
+| AAVMF（ArmVirtQemu，edk2） | 2026.11（普通版） | BSD-2-Clause-Patent | `assets/firmware/QEMU_EFI-2026.11.fd.gz` |
 | AAVMF（ArmVirtQemu，edk2） | 2024.02（兜底） | BSD-2-Clause-Patent | `assets/firmware/QEMU_EFI.fd.gz` |
 
 随包为 64 MiB pflash 镜像；若替换固件，需同时保留上游版权与许可声明。
@@ -94,7 +94,7 @@ PAT 补丁文件为 `scripts/inferno-pvm-pac-shim.S` / `.c`。
 ## 2. 分发义务（重要）
 
 1. **QEMU（GPL-2.0）**：APK 内嵌 QEMU 可执行文件，属于分发 GPL 二进制。分发 APK 时必须能提供
-   **完整对应源码**：上游 QEMU 11.1.2 + 上文本地修改 + 构建脚本。源码获取方式见
+   **完整对应源码**：上游 QEMU 11.2.0 + 上文本地修改 + 构建脚本。源码获取方式见
    [docs/third-party-sources.md](docs/third-party-sources.md)。
 2. **Inferno（GPL-3.0 + AGPL-3.0）**：同上，需提供上游 `cc4302a` 源码、全部本地修改与构建说明。
 3. **edk2（BSD-2-Clause-Patent）**：保留版权声明、许可条款与免责声明；二进制再分发需附带许可文本。

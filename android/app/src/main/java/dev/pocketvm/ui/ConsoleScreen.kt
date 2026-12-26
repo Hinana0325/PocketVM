@@ -2,6 +2,10 @@ package dev.pocketvm.ui
 
 import dev.pocketvm.ui.icons.PocketVmIcons
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -43,6 +47,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,11 +59,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import dev.pocketvm.core.model.DisplayDevice
 import dev.pocketvm.core.model.LaunchMode
 import dev.pocketvm.core.model.VmConfig
@@ -85,7 +95,7 @@ import kotlinx.coroutines.flow.StateFlow
  * 几个 Stitch 里的假东西在这里是诚实版，原因写在对应位置：
  * - 内置 VNC 画面在「画面」Tab（自研 RFB 客户端，阶段 1–3）；概览页不画假的
  *   Windows 桌面或任务管理器，外部客户端连接信息仍保留。
- * - 显示是 VNC（RFB 3.8，127.0.0.1），不是 Spice；QEMU 11.1.2 TCG，没有分辨率/帧率/延迟数据。
+ * - 显示是 VNC（RFB 3.8，127.0.0.1），不是 Spice；QEMU 11.2.0 TCG，没有分辨率/帧率/延迟数据。
  * - 没有温度、功耗、ZRAM 数据，没有重启与快照功能——都没有画出来或写了说明。
  */
 @Composable
@@ -121,7 +131,6 @@ fun ConsoleScreen(
     onOpenConnection: () -> Unit,
     onRequestBatteryWhitelist: () -> Unit = {},
 ) {
-    BackHandler { onBack() }
     // 日志/串口是高频状态，单独收集：根 UiState 不再因每秒日志刷新而重组。
     val consoleLog by consoleLogFlow.collectAsStateWithLifecycle()
     val runtime = state.runtimes[vm.id] ?: VmRuntimeState.Idle
@@ -135,6 +144,52 @@ fun ConsoleScreen(
     var copiedError by remember { mutableStateOf(false) }
     var followLog by remember { mutableStateOf(true) }
     var tab by remember { mutableStateOf(0) }
+    // VNC 全屏：隐藏控制台自己的顶栏/Tab/按键面板与系统栏，画布铺满整屏；
+    // 进全屏默认横屏（由 Activity 旋转整个界面），全屏内还能手动切换横竖屏。
+    var vncFullscreen by remember(vm.id) { mutableStateOf(false) }
+    var vncLandscape by remember(vm.id) { mutableStateOf(true) }
+    var vncPreviousOrientation by remember(vm.id) { mutableStateOf<Int?>(null) }
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val rootView = LocalView.current
+    DisposableEffect(vncFullscreen, rootView) {
+        val window = activity?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, rootView) }
+        val savedOrientation = vncPreviousOrientation
+        if (vncFullscreen) {
+            controller?.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+            if (vncFullscreen && savedOrientation != null) {
+                activity?.requestedOrientation = savedOrientation
+            }
+        }
+    }
+    LaunchedEffect(vncFullscreen, vncLandscape, activity) {
+        if (vncFullscreen && activity != null) {
+            activity.requestedOrientation = if (vncLandscape) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            }
+        }
+    }
+    // 离开画面 Tab 或 VM 停止时自动退出全屏，避免把控制台/系统栏留在隐藏状态。
+    LaunchedEffect(running, tab) {
+        if (vncFullscreen && (!running || tab != 1)) vncFullscreen = false
+    }
+    BackHandler {
+        if (vncFullscreen) {
+            vncFullscreen = false
+        } else {
+            onBack()
+        }
+    }
     // SSH 表单放在这里而不是 SshTab 内部：切到别的 Tab 时 SshTab 会离开组合，
     // 用户名/密码/命令输入会丢；ConsoleScreen 本身在整个页面生命周期内都在。
     val sshForwardPort = remember(vm.id, vm.portForwards) { SshDefaults.hostPort(vm.portForwards) }
@@ -184,7 +239,14 @@ fun ConsoleScreen(
         if (consoleLog.serial.isNotEmpty()) serialScroll.scrollTo(serialScroll.maxValue)
     }
 
-    Column(modifier = modifier.fillMaxSize().padding(contentPadding)) {
+    Column(
+        modifier = if (vncFullscreen) {
+            modifier.fillMaxSize()
+        } else {
+            modifier.fillMaxSize().padding(contentPadding)
+        },
+    ) {
+        if (!vncFullscreen) {
         PocketTopBar(
             title = vm.name,
             subtitle = if (vm.platform == VmPlatform.APPLE_T8030) {
@@ -262,6 +324,7 @@ fun ConsoleScreen(
             )
             }
         }
+        }
 
         // AVF 的两个 Tab 复用现有的「日志（串口终端）」与「性能」页。
         val shownTab = if (isAvf) (if (tab == 0) 2 else 3) else tab
@@ -312,6 +375,18 @@ fun ConsoleScreen(
                 running = running,
                 vncPort = liveRunning?.vncPort ?: vm.vncPort,
                 onGuestCombo = onGuestCombo,
+                fullscreen = vncFullscreen,
+                landscape = vncLandscape,
+                onFullscreenChange = { enabled ->
+                    if (enabled) {
+                        if (!vncFullscreen) {
+                            vncPreviousOrientation = activity?.requestedOrientation
+                        }
+                        vncLandscape = true
+                    }
+                    vncFullscreen = enabled
+                },
+                onLandscapeChange = { vncLandscape = it },
             )
             2 -> LogsTab(
                 state = state,
@@ -352,8 +427,8 @@ fun ConsoleScreen(
 
         // Stitch 的底部吸底操作栏：主操作是启动/停止，次操作是导出诊断包。
         // 「停止」就是真关机（QEMU 进程退出），不是 Stitch 写的「断开连接」——
-        // 虚拟机不会在后台继续跑；「全屏沉浸视窗」没有对应物，内置画面在
-        // 「画面」Tab，所以不画这个按钮。
+        // 虚拟机不会在后台继续跑；内置 VNC 的全屏入口在「画面」Tab 里。
+        if (!vncFullscreen) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = PocketTokens.Spacing.lg, vertical = PocketTokens.Spacing.md),
             horizontalArrangement = Arrangement.spacedBy(PocketTokens.Spacing.sm),
@@ -377,7 +452,14 @@ fun ConsoleScreen(
                 Text("导出诊断包")
             }
         }
+        }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 /**

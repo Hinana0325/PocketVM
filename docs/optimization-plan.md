@@ -139,7 +139,7 @@ classDiagram
 
 #### 落地现状
 1. **Gradle Daemon 堆上限**：`android/gradle.properties` 已使用 `-Xmx2560m -XX:MaxMetaspaceSize=512m`（原 1536m 已上调）。
-2. **Configuration Cache 已启用（2026-12-23）**：AGP 9.1 + Gradle 9.3 官方支持；已验证 `verifyQemuPacPatch` 与 KSP 输出可缓存，二次构建跳过配置期。若以后新增任务闭包，注意不要在 `doLast`/`doFirst` 里引用 `project`、脚本顶层 val 或 `file(...)`；必要时 `--no-configuration-cache` 排查。
+2. **Configuration Cache 已启用（2026-12-23）**：AGP 9.5 + Gradle 9.6 官方支持；已验证 `verifyQemuPacPatch` 与 KSP 输出可缓存，二次构建跳过配置期。若以后新增任务闭包，注意不要在 `doLast`/`doFirst` 里引用 `project`、脚本顶层 val 或 `file(...)`；必要时 `--no-configuration-cache` 排查。
 
 ---
 

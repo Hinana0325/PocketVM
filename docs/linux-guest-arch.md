@@ -20,7 +20,7 @@ QEMU 平台上，把 Arch Linux ARM 装进 256 GB 虚拟盘，并用 pacman 装�
 | 桌面 | XFCE 4.20：`xfce4` `lightdm` `lightdm-gtk-greeter` `xorg-server` `xorg-xinit` `xf86-input-libinput` `mesa` `ttf-dejavu` `noto-fonts-cjk`（pacman 279 包） |
 | 登录 | 图形登录 **`alarm` / `alarm`**（Arch Linux ARM 默认账号）；`root` 密码本轮设为 **`root`** |
 | 时区 | `Asia/Shanghai`（CST +0800） |
-| VM 配置 | 8 vCPU / 8192 MB / TCG（`tcg,thread=multi,tb-size=512`）/ 固件 `QEMU_EFI-2026.08-TPM2-RELEASE.fd` / `virtio-gpu-pci` 显示 / 仅本机 VNC 5900 |
+| VM 配置 | 8 vCPU / 8192 MB / TCG（`tcg,thread=multi,tb-size=512`）/ 固件 `QEMU_EFI-2026.11-TPM2-RELEASE.fd` / `virtio-gpu-pci` 显示 / 仅本机 VNC 5900 |
 | 备份 | 原 16 GB 盘留在 `vms/<id>/disk16-backup.qcow2`（没删） |
 
 > 凭据提示：`root`/`root` 与 `alarm`/`alarm` 只在这台本地 TCG 虚拟机里有意义，别把这块盘
@@ -127,7 +127,7 @@ systemctl set-default graphical.target
      -machine virt,highmem=on,gic-version=3 -cpu max -smp 8 -m 8192 \
      -accel tcg,thread=multi,tb-size=512 -monitor none -rtc base=localtime \
      -L $VF/qemu/share \
-     -drive if=pflash,format=raw,unit=0,readonly=on,file=$VF/firmware/QEMU_EFI-2026.08-TPM2-RELEASE.fd \
+     -drive if=pflash,format=raw,unit=0,readonly=on,file=$VF/firmware/QEMU_EFI-2026.11-TPM2-RELEASE.fd \
      -drive if=pflash,format=raw,unit=1,file=$VM/vars.fd \
      -device virtio-gpu-pci -device qemu-xhci,id=xhci \
      -device usb-kbd,bus=xhci.0 -device usb-tablet,bus=xhci.0 \

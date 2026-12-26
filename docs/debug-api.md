@@ -33,7 +33,7 @@
 | 服务管理 | `@Singleton` 的 `DebugServerManager`，由 `PocketVmApp` 跟随偏好启停 |
 | 偏好 | 单独的 DataStore 实例 `debug_prefs`，与 `app_prefs`、`nav_state` 分开 |
 | 序列化 | kotlinx.serialization，`ContentNegotiation` + json |
-| 依赖 | 只加 server 端必需的：`ktor-server-core`、`ktor-server-cio`、`ktor-server-content-negotiation`、`ktor-serialization-kotlinx-json`；版本实现时上 Maven Central 核实与 Kotlin 2.2.10 / AGP 9.1.1 兼容的那一版，登记进 `libs.versions.toml`，不要凭记忆写 |
+| 依赖 | 只加 server 端必需的：`ktor-server-core`、`ktor-server-cio`、`ktor-server-content-negotiation`、`ktor-serialization-kotlinx-json`；版本实现时上 Maven Central 核实与 Kotlin 2.2.10 / AGP 9.5.3 兼容的那一版，登记进 `libs.versions.toml`，不要凭记忆写 |
 
 偏好三项（都在 `debug_prefs` 里）：
 

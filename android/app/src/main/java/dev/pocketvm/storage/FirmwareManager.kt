@@ -49,8 +49,8 @@ class FirmwareManager @Inject constructor(
     }
 
     /**
-     * 随包三份固件：普通版 `QEMU_EFI-2026.08.fd`、自编 TPM2 版
-     * `QEMU_EFI-2026.08-TPM2-RELEASE.fd`、2024.02 回退版 `QEMU_EFI.fd`。
+     * 随包三份固件：普通版 `QEMU_EFI-2026.11.fd`、自编 TPM2 版
+     * `QEMU_EFI-2026.11-TPM2-RELEASE.fd`、2024.02 回退版 `QEMU_EFI.fd`。
      * 列表按文件名排序只为展示稳定，**默认选择绝不能靠排序**（issue #4：
      * '-' < '.' 让 TPM2 版排第一，0.11.1 起新建虚拟机默认固件被悄悄换成
      * 未经 Linux 客户机真机验证的自编版，Alpine 启动闪退）。默认走
@@ -95,13 +95,13 @@ class FirmwareManager @Inject constructor(
     }
 
     companion object {
-        const val PLAIN_FIRMWARE = "QEMU_EFI-2026.08.fd"
-        const val TPM2_FIRMWARE = "QEMU_EFI-2026.08-TPM2-RELEASE.fd"
+        const val PLAIN_FIRMWARE = "QEMU_EFI-2026.11.fd"
+        const val TPM2_FIRMWARE = "QEMU_EFI-2026.11-TPM2-RELEASE.fd"
         const val FALLBACK_FIRMWARE = "QEMU_EFI.fd"
 
         /**
          * 默认固件显式优先级，纯函数供单测：TPM 开优先 TPM2 版、关优先
-         * 普通版，其次另一份 2026.08、2024.02 回退版，最后才是列表第一份
+         * 普通版，其次另一份 2026.11、2024.02 回退版，最后才是列表第一份
          * （只有用户导入固件时）。绝不靠文件名排序决定默认。
          */
         internal fun pickDefaultFirmware(files: List<File>, enableTpm: Boolean): File? {

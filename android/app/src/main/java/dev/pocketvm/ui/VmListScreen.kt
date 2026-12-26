@@ -57,7 +57,7 @@ import kotlinx.coroutines.flow.StateFlow
  * 虚拟机列表：布局与组件按 Stitch 首页设计（宿主状态卡片、筛选 chips、
  * 每台虚拟机一张卡片），但只用真实状态、不编造数字：
  *
- * - QEMU 版本取 env?.version，缺失时标 QEMU 11.1.2；显示走 VNC，绝不用 Spice；
+ * - QEMU 版本取 env?.version，缺失时标 QEMU 11.2.0；显示走 VNC，绝不用 Spice；
  * - 加速是 TCG 软件模拟，绝不用 KVM；只跑 ARM64 客户机，绝不用 x86_64；
  * - SoC 取 env?.soc（本机为 Snapdragon 8 Gen 3 / Adreno 750）。
  *
@@ -306,7 +306,7 @@ private fun HostHardwareCard(
             )
             HostMetricBox(
                 label = "QEMU 版本",
-                value = env?.version ?: "11.1.2",
+                value = env?.version ?: "11.2.0",
                 subtext = "TCG · ARM64 客户机",
                 fraction = null,
                 modifier = Modifier.weight(1f),

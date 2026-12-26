@@ -208,10 +208,11 @@ class VmMetricsSampler(
 
         // Android locks down procfs on some builds: statm and status are two
         // different files, so try both before admitting we do not know.
+        // 向上取整：仍在运行的小进程（如 128 KiB 的 dash）应显示 1 MB，而不是 0 MB。
         val rssMb = readFile("/proc/$pid/statm")?.let { ProcStats.rssPages(it) }
-            ?.let { pages -> pages * pageSizeKb / 1024 }
+            ?.let { pages -> (pages * pageSizeKb + 1023) / 1024 }
             ?: readFile("/proc/$pid/status")?.let { ProcStats.rssKbFromStatus(it) }
-                ?.let { kb -> kb / 1024 }
+                ?.let { kb -> (kb + 1023) / 1024 }
 
         var ioSource: String? = null
         var readBytes: Long? = null

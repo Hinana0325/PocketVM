@@ -28,28 +28,32 @@ import hashlib
 import struct
 import sys
 
-# 原始 QEMU 11.1.2（edk2 2026.08）执行层的身份。只允许对这个文件打补丁，
+# 原始 QEMU 11.2.0（edk2 2026.11）执行层的身份。只允许对这个文件打补丁，
 # 避免把补丁写到别的构建上、得到一个「能跑但语义不明」的二进制。
-ORIG_SIZE = 0x2071388
-ORIG_SHA256 = "5d58f119e41aaef2c71319752400fc22104081366e0fd96b5149ee594225b617"
+ORIG_SIZE = 0x20C18D8
+ORIG_SHA256 = "12bf2ce0198f69763dada8ebc9388602d1e4104e7b56287fb6066e91d8382ac8"
 
 # 打完补丁后的身份，--verify 用它做严格校验。
-PATCHED_SIZE = 0x2084000
-PATCHED_SHA256 = "23f22b576fca0221dc261ed3eb0f887fdcac9b5ded3e98d294d6efad7a2f9f24"
+PATCHED_SIZE = 0x20C8000
+PATCHED_SHA256 = "0dd05699ae36eec401c573b94f53d9f649a5e474289a6bd30f49138f61515bd5"
 
 # 新段：偏移/虚拟地址/长度全部按 16 KiB 对齐。
 # 天玑 9xxx / Android 15+ 的 16 KB 页设备要求每个 PT_LOAD 的 p_align ≥ 0x4000，
 # 否则 linker64 直接报 empty/misaligned PT_LOAD；原执行层本来就是 0x4000，
 # 补丁新增的段不能破坏这一点。
-NEW_OFF = 0x2080000      # 新段在文件中的偏移（紧跟原文件末尾）
-NEW_VADDR = 0x2140000    # 新段虚拟地址（原 exec 段的 vaddr-offset 差为 0x4000）
+# 新段的虚拟地址必须放在原始最后一个 PT_LOAD 的 memsz 末尾之后：
+# QEMU 11.2.0 最后一个 RW LOAD 的 vaddr=0x1f8b348、memsz=0x16c260，BSS 末尾
+# 0x20f75a8；旧值 0x20b0000 落在 BSS 中间，linker64 给 .bss 里的重定位项
+# 写数据时撞上 RX 页，进程在打印 --version 前就 SIGSEGV(SEGV_ACCERR)。
+NEW_OFF = 0x20C4000      # 新段在文件中的偏移（紧跟原文件末尾）
+NEW_VADDR = 0x2110000    # 新段虚拟地址（≥ BSS 末尾 0x20f75a8 的下一个 0x4000 对齐值）
 NEW_SIZE = 0x4000
 NEW_ALIGN = 0x4000
 NEW_FLAGS = 5            # PF_R | PF_X
 
 # sigsetjmp / siglongjmp 的 .plt 槽（虚拟地址，不是文件偏移；v2o 会换算）
-STUB_SAVE_VA = 0x10D9360
-STUB_RESTORE_VA = 0x10D9380
+STUB_SAVE_VA = 0x1124090
+STUB_RESTORE_VA = 0x11240B0
 
 # scripts/qemu-pac-shim.S 的机器码（136 字节）。改了 .S 必须同步这里。
 SHIM_HEX = (
@@ -139,6 +143,16 @@ def check_original(raw):
         # adrp x16, ...
         if (word & 0x9F00001F) != 0x90000010:
             die("0x%x 处的 .plt 槽不是 adrp x16，布局已变化" % va)
+    max_end = max(
+        p["vaddr"] + p["memsz"] for p in phdrs if p["type"] == PT_LOAD
+    )
+    aligned_end = (max_end + NEW_ALIGN - 1) & ~(NEW_ALIGN - 1)
+    if NEW_VADDR < aligned_end:
+        die(
+            "新增 PT_LOAD 的虚拟地址 0x%x 与原 LOAD 段（含 .bss）末尾 0x%x 重叠；"
+            "必须 ≥ 0x%x，否则 linker 重定位写入 RX 页会 SIGSEGV"
+            % (NEW_VADDR, max_end, aligned_end)
+        )
 
 
 def build_patched(raw):
@@ -196,6 +210,11 @@ def verify_patched(raw):
             die("有 PT_LOAD 的 p_align < 0x4000，16 KB 页设备无法加载")
         if (p["vaddr"] - p["off"]) % NEW_ALIGN:
             die("有 PT_LOAD 的 p_offset 与 p_vaddr 对 0x4000 不同余，16 KB 页设备无法加载")
+    for p in phdrs:
+        if p is ph or p["type"] != PT_LOAD:
+            continue
+        if not (NEW_VADDR >= p["vaddr"] + p["memsz"] or p["vaddr"] >= NEW_VADDR + NEW_SIZE):
+            die("新增 PT_LOAD 与程序头 #%d 的 LOAD 段重叠" % p["idx"])
     blob = bytes.fromhex(SHIM_HEX)
     if raw[NEW_OFF:NEW_OFF + len(blob)] != blob:
         die("新增页里的 shim 字节不匹配")
